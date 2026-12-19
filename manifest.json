@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Link Hints",
+  "version": "0.1.0",
+  "description": "Vimium-style link hints: press f to click a link, F to open it in a new tab.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["hints.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
