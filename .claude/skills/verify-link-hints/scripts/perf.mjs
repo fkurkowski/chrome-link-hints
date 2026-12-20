@@ -13,10 +13,10 @@ import { launch, timestamp, waitFor, sleep, EVIDENCE_ROOT, REPO } from "./harnes
 import { PAGES } from "./perf-pages.mjs";
 import { summarize, compare, describe, formatMs, table, tailProbability, COMPARE_MIN_PCT, COMPARE_MIN_MS, COMPARE_MAX_P } from "./perf-stats.mjs";
 
-// Budgets on the median time until hints are on screen. 100 ms is when a response stops feeling instant; the huge DOM is a stress page, where the budget catches the cost of walking it growing faster than the page.
+// Budgets on the median time until hints are on screen. 100 ms is when a response stops feeling instant. The long list and the huge DOM are stress pages, where the budget catches the cost growing faster than the page: on the long list most of the time is Chrome's hit test for each on-screen link, which gets slower with the number of items in the list.
 const SCENARIOS = [
   { name: "article", about: "a long article, as most pages", url: "/perf/article", budgetMs: 100 },
-  { name: "long-list", about: "10,000 links, nearly all off screen", url: "/perf/long-list?n=10000", budgetMs: 100 },
+  { name: "long-list", about: "10,000 links, nearly all off screen", url: "/perf/long-list?n=10000", budgetMs: 250 },
   { name: "dense", about: "500 links filling the screen", url: "/perf/dense?n=500", budgetMs: 100 },
   { name: "shadow", about: "1,000 closed shadow roots", url: "/perf/shadow?n=1000", budgetMs: 100 },
   { name: "frames", about: "5 frames, 2 of them cross-origin", url: "/perf/frames", budgetMs: 100 },
