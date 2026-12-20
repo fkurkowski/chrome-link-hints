@@ -39,10 +39,13 @@ function fakeTab(specs) {
   const followed = [];
   let sessionCount = 0;
   const frames = specs.map((spec, id) => {
-    const frame = { id, targets: [], childFrames: 0, drawn: null, typed: "", watching: false, port: null, ...spec };
+    const frame = { id, targets: [], childFrames: 0, drawn: null, typed: "", watching: false, port: null, scans: 0, ...spec };
     frame.sessions = createHintSessions({
       isTop: id === 0,
-      scan: () => ({ targets: frame.targets.map((element) => ({ element })), childFrames: frame.childFrames }),
+      scan: () => {
+        frame.scans++;
+        return { targets: frame.targets.map((element) => ({ element })), childFrames: frame.childFrames };
+      },
       visible: (targets) => (frame.slowVisible ? new Promise((resolve) => (frame.release = () => resolve(targets))) : Promise.resolve(targets)),
       draw: (targets, labels) => {
         frame.drawn = targets.map(({ element }, i) => ({ element, label: labels[i] }));
@@ -299,4 +302,39 @@ test("the frame that starts a session holds the port that closes it if that fram
   tab.press(1, ["Escape"]);
   await tab.deliver();
   assert.equal(tab.frames[1].port, null);
+});
+
+test("the top frame of a page with frames walks it once per press", async () => {
+  const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
+  tab.press(0, "f");
+  await tab.deliver();
+  assert.ok(tab.labelOf("top") && tab.labelOf("child"));
+  assert.deepEqual(tab.frames.map((f) => f.scans), [1, 1]);
+  assert.ok(tab.frames[0].port);
+  tab.press(0, ["Escape", "f"]);
+  await tab.deliver();
+  assert.ok(tab.labelOf("top") && tab.labelOf("child"));
+  assert.deepEqual(tab.frames.map((f) => f.scans), [2, 2]);
+});
+
+test("a scroll in the top frame between f and its own collect closes hints instead of drawing them where things were", async () => {
+  const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
+  tab.press(0, "f");
+  assert.equal(tab.frames[0].watching, true);
+  tab.frames[0].sessions.dismiss();
+  await tab.deliver();
+  tab.clock.advance(TOP_REPORT_TIMEOUT_MS);
+  await tab.deliver();
+  assert.equal(tab.shown(), false);
+  assert.deepEqual(tab.frames.map((f) => f.watching), [false, false]);
+  assert.equal(tab.frames[0].sessions.handleKey("x"), false);
+});
+
+test("a collect for another session walks the top frame afresh", async () => {
+  const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
+  tab.press(0, "f");
+  // Frame 1's session arrives in place of the top frame's own collect.
+  tab.queue.splice(0, tab.queue.length, { from: 1, message: { type: "broadcast", payload: { type: "collect", session: "other" } } });
+  await tab.deliver();
+  assert.equal(tab.frames[0].scans, 2);
 });

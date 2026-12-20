@@ -27,8 +27,8 @@ function createHintSessions(env) {
   /** Targets this frame collected for a session, waiting for their labels: { session, targets }. */
   let pending = null;
   /**
-   * Set only in the frame where `f` was pressed: { session, newTab, typed, local, labels, queued, reports, expected, timer }.
-   * `labels` is null while frames are still reporting, and keys typed meanwhile wait in `queued`; `local` means no frames are involved.
+   * Set only in the frame where `f` was pressed: { session, newTab, typed, local, labels, queued, reports, expected, timer, scan }.
+   * `labels` is null while frames are still reporting, and keys typed meanwhile wait in `queued`; `local` means no frames are involved. `scan` is the top frame's walk from the key press, kept for its own `collect`.
    */
   let controller = null;
   /**
@@ -97,8 +97,10 @@ function createHintSessions(env) {
       showHints(session, scan.targets, labels);
       return;
     }
+    // The top frame's own `collect` reuses this scan, since walking a large page is the slowest part of a key press. Joining now closes hints on a scroll or resize after the walk, which would leave its positions stale.
+    if (scan) join(session, TOP_FRAME_ID);
     // Every frame reports, and the top frame always exists, so expect one report plus one per frame each report says it contains.
-    controller = { session, newTab, typed: "", local: false, labels: null, queued: [], reports: new Map(), expected: 1 };
+    controller = { session, newTab, typed: "", local: false, labels: null, queued: [], reports: new Map(), expected: 1, scan };
     controller.timer = env.setTimeout(assignLabels, TOP_REPORT_TIMEOUT_MS);
     broadcast({ type: "collect", session });
   }
@@ -199,14 +201,14 @@ function createHintSessions(env) {
     switch (message?.type) {
       case "collect": {
         // A new session replaces whatever this frame still holds from an older one.
-        if (active?.session !== message.session) {
-          join(message.session, message.from);
-          if (controller?.session === message.session) {
-            active.port = env.connect();
-            active.port?.postMessage({ session: message.session });
-          }
+        if (active?.session !== message.session) join(message.session, message.from);
+        const own = controller?.session === message.session ? controller : null;
+        if (own && !active.port) {
+          active.port = env.connect();
+          active.port?.postMessage({ session: message.session });
         }
-        const { targets: all, childFrames } = env.scan();
+        const { targets: all, childFrames } = own?.scan ?? env.scan();
+        if (own) own.scan = null;
         const targets = await env.visible(all);
         // The session closed while visibility was being measured.
         if (active?.session !== message.session) break;
