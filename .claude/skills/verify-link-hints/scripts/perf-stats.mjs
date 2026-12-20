@@ -13,12 +13,36 @@ export function summarize(samples) {
   return { n: sorted.length, min: sorted[0], median, max: sorted.at(-1) };
 }
 
-/** How the change's median compares with the base's: `slower`, `faster` or `same`. */
-export function compare(baseMs, changeMs) {
+// The most a coin could explain: a change counts as slower or faster only if that many pairs or more going one way would happen less often than this by chance.
+export const COMPARE_MAX_P = 0.05;
+
+/** Chance of at least `k` heads in `n` fair coin flips. */
+export function tailProbability(k, n) {
+  let coefficient = 1;
+  let ways = 0;
+  for (let i = 0; i <= n; i++) {
+    if (i >= k) ways += coefficient;
+    coefficient = (coefficient * (n - i)) / (i + 1);
+  }
+  return ways / 2 ** n;
+}
+
+/** Compares samples of the base and the change taken in turns, paired by index: `slower` or `faster` when the medians differ past both margins and the pairs agree beyond chance (a sign test), otherwise `same`. */
+export function compare(baseSamples, changeSamples) {
+  const baseMs = summarize(baseSamples).median;
+  const changeMs = summarize(changeSamples).median;
   const deltaMs = changeMs - baseMs;
   const deltaPct = baseMs > 0 ? (deltaMs / baseMs) * 100 : 0;
+  const pairs = Math.min(baseSamples.length, changeSamples.length);
+  let slowerPairs = 0;
+  let fasterPairs = 0;
+  for (let i = 0; i < pairs; i++) {
+    if (changeSamples[i] > baseSamples[i]) slowerPairs += 1;
+    else if (changeSamples[i] < baseSamples[i]) fasterPairs += 1;
+  }
   const beyond = Math.abs(deltaPct) > COMPARE_MIN_PCT && Math.abs(deltaMs) > COMPARE_MIN_MS;
-  return { deltaMs, deltaPct, verdict: beyond ? (deltaMs > 0 ? "slower" : "faster") : "same" };
+  const agree = tailProbability(deltaMs > 0 ? slowerPairs : fasterPairs, pairs) < COMPARE_MAX_P;
+  return { baseMs, changeMs, deltaMs, deltaPct, slowerPairs, pairs, verdict: beyond && agree ? (deltaMs > 0 ? "slower" : "faster") : "same" };
 }
 
 const NUMERIC = /^[-+]?[\d.,]+( ?%| ms)?$/;

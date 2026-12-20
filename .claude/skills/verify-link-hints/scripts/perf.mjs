@@ -5,13 +5,13 @@
 //
 // Times come from the page's own clock: a page script that runs before any other records the trusted keydown's timestamp, a MutationObserver sees the hint overlay join the document, and the next frame after that is when the hints are on screen. The DevTools round trip of the simulated key press is not part of either.
 //
-// With --compare, the ref's extension runs in a second Chrome and the two take turns on every press, so a machine that gets busier mid-run slows both alike. That comparison, not the budget, is what catches a regression: the budgets hold on a busy machine and only catch a page becoming slow enough for a user to notice.
+// With --compare, the ref's extension runs in a second Chrome and the two take turns on every press, so a machine that gets busier mid-run slows both alike, and a page that comes out slower is measured again in fresh instances before it counts. That comparison, not the budget, is what catches a regression: the budgets hold on a busy machine and only catch a page becoming slow enough for a user to notice.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { launch, timestamp, waitFor, sleep, EVIDENCE_ROOT, REPO } from "./harness.mjs";
 import { PAGES } from "./perf-pages.mjs";
-import { summarize, compare, table, COMPARE_MIN_PCT, COMPARE_MIN_MS } from "./perf-stats.mjs";
+import { summarize, compare, table, COMPARE_MIN_PCT, COMPARE_MIN_MS, COMPARE_MAX_P } from "./perf-stats.mjs";
 
 // Budgets on the median time until hints are on screen. 100 ms is when a response stops feeling instant; the huge DOM is a stress page, where the budget catches the cost of walking it growing faster than the page.
 const SCENARIOS = [
@@ -108,29 +108,22 @@ async function extractRef(ref, runDir) {
   return dir;
 }
 
-const ms = (x) => x.toFixed(1);
+// Pairs each base press with the change press taken next to it. A page where no round of presses completed has nothing to compare.
+const comparison = (r) => (r.variants.every((v) => v.samples.length) ? compare(...r.variants.map((v) => v.samples.map((p) => p.paintMs))) : { verdict: "unmeasured", baseMs: NaN, changeMs: NaN, deltaMs: NaN, deltaPct: NaN, slowerPairs: 0, pairs: 0 });
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  const scenarios = opts.names.length ? SCENARIOS.filter((s) => opts.names.includes(s.name)) : SCENARIOS;
-  // The PID keeps two runs started in the same millisecond apart.
-  const runDir = path.join(EVIDENCE_ROOT, `${timestamp()}-${process.pid}-perf`);
-  await fs.mkdir(runDir, { recursive: true });
-
-  const variants = [{ name: "change", extension: REPO }];
-  if (opts.compare) variants.unshift({ name: "base", ref: opts.compare, extension: await extractRef(opts.compare, runDir) });
-
+/** Measures every scenario with one fresh Chrome per variant, the variants taking turns on each press. */
+async function measure(scenarios, variants, samples, evidenceDir) {
   const instances = [];
   const results = [];
   try {
     for (const v of variants) {
-      const h = await launch({ evidenceDir: path.join(runDir, v.name), extension: v.extension, pages: PAGES });
+      const h = await launch({ evidenceDir: path.join(evidenceDir, v.name), extension: v.extension, pages: PAGES });
       await h.page.evaluateOnNewDocument(instrument);
       instances.push(h);
     }
     for (const s of scenarios) {
       process.stderr.write(`${s.name}…`);
-      const samples = variants.map(() => []);
+      const taken = variants.map(() => []);
       const hints = [];
       const elements = [];
       for (const [i, h] of instances.entries()) {
@@ -142,14 +135,14 @@ async function main() {
         }
       }
       let missed = 0;
-      for (let n = 0; n < opts.samples; n++) {
+      for (let n = 0; n < samples; n++) {
         // Alternating who goes first keeps either side from always pressing right after the other.
         const order = n % 2 ? [...instances.keys()].reverse() : [...instances.keys()];
-        for (const i of order) {
-          const p = await press(instances[i]);
-          if (p) samples[i].push(p);
-          else missed += 1;
-        }
+        const round = [];
+        for (const i of order) round[i] = await press(instances[i]);
+        // Only complete rounds are kept, so base and change samples stay paired by index.
+        if (round.every(Boolean)) round.forEach((p, i) => taken[i].push(p));
+        else missed += 1;
       }
       results.push({
         page: s.name,
@@ -161,15 +154,42 @@ async function main() {
           ...(v.ref && { ref: v.ref }),
           elements: elements[i],
           hints: hints[i],
-          hintsMs: summarize(samples[i].map((p) => p.hintsMs)),
-          paintMs: summarize(samples[i].map((p) => p.paintMs)),
-          samples: samples[i],
+          hintsMs: summarize(taken[i].map((p) => p.hintsMs)),
+          paintMs: summarize(taken[i].map((p) => p.paintMs)),
+          samples: taken[i],
         })),
       });
       process.stderr.write(" done\n");
     }
   } finally {
     for (const h of instances) await h.close().catch(() => {});
+  }
+  return results;
+}
+
+const ms = (x) => x.toFixed(1);
+const time = (x) => (x === undefined ? "—" : `${ms(x)} ms`);
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const scenarios = opts.names.length ? SCENARIOS.filter((s) => opts.names.includes(s.name)) : SCENARIOS;
+  // The PID keeps two runs started in the same millisecond apart.
+  const runDir = path.join(EVIDENCE_ROOT, `${timestamp()}-${process.pid}-perf`);
+  await fs.mkdir(runDir, { recursive: true });
+
+  const variants = [{ name: "change", extension: REPO }];
+  if (opts.compare) variants.unshift({ name: "base", ref: opts.compare, extension: await extractRef(opts.compare, runDir) });
+
+  let results = await measure(scenarios, variants, opts.samples, path.join(runDir, "run"));
+  const flagged = (rs) => (opts.compare ? rs.filter((r) => comparison(r).verdict === "slower").map((r) => r.page) : []);
+  // One Chrome can run slower than the other for a whole run, which taking turns can't cancel; a page has to come out slower again in fresh instances to count.
+  const suspects = flagged(results);
+  let confirmed = suspects;
+  if (suspects.length) {
+    process.stderr.write(`measuring ${suspects.join(", ")} again in fresh instances\n`);
+    const rerun = await measure(scenarios.filter((s) => suspects.includes(s.name)), variants, opts.samples, path.join(runDir, "rerun"));
+    confirmed = flagged(rerun);
+    results = results.map((r) => ({ ...r, ...(suspects.includes(r.page) && { rerun: rerun.find((x) => x.page === r.page) }) }));
   }
 
   const failures = [];
@@ -178,17 +198,17 @@ async function main() {
   for (const r of results) {
     const c = change(r);
     const over = !c.paintMs || c.paintMs.median > r.budgetMs;
-    if (r.missed) failures.push(`${r.page}: ${r.missed} press(es) showed no hints`);
+    if (r.missed) failures.push(`${r.page}: ${r.missed} round(s) of presses where hints didn't show`);
     if (!c.hints) failures.push(`${r.page}: no hints on the first press`);
     if (over) failures.push(`${r.page}: median ${c.paintMs ? ms(c.paintMs.median) : "—"} ms is over the ${r.budgetMs} ms budget`);
     rows.push([
       r.page,
       String(c.elements),
       String(c.hints),
-      `${ms(c.hintsMs.median)} ms`,
-      `${ms(c.paintMs.min)} ms`,
-      `${ms(c.paintMs.median)} ms`,
-      `${ms(c.paintMs.max)} ms`,
+      time(c.hintsMs?.median),
+      time(c.paintMs?.min),
+      time(c.paintMs?.median),
+      time(c.paintMs?.max),
       `${r.budgetMs} ms`,
       over ? "OVER" : "ok",
     ]);
@@ -197,15 +217,15 @@ async function main() {
   console.log(table(rows));
 
   if (opts.compare) {
-    const cmp = [["page", `${opts.compare} median`, "working tree median", "change", "", ""]];
+    const signed = (x, digits) => `${x >= 0 ? "+" : ""}${x.toFixed(digits)}`;
+    const cmp = [["page", `${opts.compare} median`, "working tree median", "change", "", "slower pairs", ""]];
     for (const r of results) {
-      const [base, c] = r.variants;
-      const d = compare(base.paintMs.median, c.paintMs.median);
-      r.comparison = d;
-      if (d.verdict === "slower") failures.push(`${r.page}: ${ms(d.deltaMs)} ms (${d.deltaPct.toFixed(0)}%) slower than ${opts.compare}`);
-      cmp.push([r.page, `${ms(base.paintMs.median)} ms`, `${ms(c.paintMs.median)} ms`, `${d.deltaMs >= 0 ? "+" : ""}${ms(d.deltaMs)} ms`, `${d.deltaPct >= 0 ? "+" : ""}${d.deltaPct.toFixed(0)}%`, d.verdict]);
+      const d = comparison(r.rerun ?? r);
+      const verdict = !r.rerun ? d.verdict : confirmed.includes(r.page) ? "slower, again on a rerun" : `${d.verdict} on a rerun`;
+      if (confirmed.includes(r.page)) failures.push(`${r.page}: ${ms(d.deltaMs)} ms (${d.deltaPct.toFixed(0)}%) slower than ${opts.compare}, twice`);
+      cmp.push([r.page, `${ms(d.baseMs)} ms`, `${ms(d.changeMs)} ms`, `${signed(d.deltaMs, 1)} ms`, `${signed(d.deltaPct, 0)}%`, `${d.slowerPairs}/${d.pairs}`, verdict]);
     }
-    console.log(`\nWorking tree against ${opts.compare}, presses taking turns; a difference counts past both ${COMPARE_MIN_PCT}% and ${COMPARE_MIN_MS} ms:\n`);
+    console.log(`\nWorking tree against ${opts.compare}, presses taking turns. A difference counts past both ${COMPARE_MIN_PCT}% and ${COMPARE_MIN_MS} ms when the pairs agree beyond chance (p < ${COMPARE_MAX_P}); a page that comes out slower is measured again in fresh instances, and those numbers are shown:\n`);
     console.log(table(cmp));
   }
 

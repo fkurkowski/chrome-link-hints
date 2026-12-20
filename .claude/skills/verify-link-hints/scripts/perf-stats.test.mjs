@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarize, compare, table } from "./perf-stats.mjs";
+import { summarize, compare, tailProbability, table } from "./perf-stats.mjs";
 
 test("summarize gives min, median and max of unsorted samples", () => {
   assert.deepEqual(summarize([30, 10, 20]), { n: 3, min: 10, median: 20, max: 30 });
@@ -14,20 +14,43 @@ test("summarize of no samples is null", () => {
   assert.equal(summarize([]), null);
 });
 
-test("compare flags a change slower by more than both the relative and the absolute margin", () => {
-  assert.deepEqual(compare(100, 130), { deltaMs: 30, deltaPct: 30, verdict: "slower" });
+const steady = (ms, n = 10) => Array(n).fill(ms);
+
+test("compare flags a change slower in every pair by more than both margins", () => {
+  assert.deepEqual(compare(steady(100), steady(130)), { baseMs: 100, changeMs: 130, deltaMs: 30, deltaPct: 30, slowerPairs: 10, pairs: 10, verdict: "slower" });
 });
 
-test("compare flags a change faster by more than both margins", () => {
-  assert.equal(compare(100, 70).verdict, "faster");
+test("compare flags a change faster in every pair by more than both margins", () => {
+  assert.equal(compare(steady(100), steady(70)).verdict, "faster");
 });
 
 test("compare calls a small relative change the same", () => {
-  assert.equal(compare(100, 110).verdict, "same");
+  assert.equal(compare(steady(100), steady(110)).verdict, "same");
 });
 
 test("compare calls a large relative change of a few milliseconds the same", () => {
-  assert.equal(compare(2, 4).verdict, "same");
+  assert.equal(compare(steady(2), steady(4)).verdict, "same");
+});
+
+test("compare calls a slower median the same when the pairs disagree", () => {
+  // Medians 100 → 130, but the change is slower in only 6 of 10 pairs, which a coin does 38% of the time.
+  const base = [100, 100, 100, 100, 100, 100, 200, 200, 200, 200];
+  const change = [130, 130, 130, 130, 130, 130, 50, 50, 50, 50];
+  assert.equal(compare(base, change).verdict, "same");
+});
+
+test("compare needs 9 of 10 pairs to call a change slower", () => {
+  const base = steady(100);
+  const eight = [...steady(130, 8), 90, 90];
+  const nine = [...steady(130, 9), 90];
+  assert.equal(compare(base, eight).verdict, "same");
+  assert.equal(compare(base, nine).verdict, "slower");
+});
+
+test("tailProbability is the chance of at least k heads in n fair coin flips", () => {
+  assert.equal(tailProbability(10, 10), 1 / 1024);
+  assert.equal(tailProbability(0, 10), 1);
+  assert.equal(tailProbability(9, 10), 11 / 1024);
 });
 
 test("table pads every column to its widest cell", () => {
