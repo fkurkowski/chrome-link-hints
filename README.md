@@ -36,6 +36,6 @@ Releases are cut from `main` with `npm version patch`, `npm version minor` or `n
 
 1. refuses to start unless `main` is up to date with `origin` and has nothing uncommitted, then runs `npm test` and `npm run verify`;
 2. bumps the version in `package.json` and `manifest.json`, commits `chore: release <version>` and tags it `v<version>`;
-3. builds `dist/link-hints-<version>.zip` with only the files the extension loads, pushes `main` and the tag, and creates a GitHub release with the zip attached and notes generated from the commit titles.
+3. builds `dist/link-hints-<version>.zip` with only the files the extension loads, pushes `main` and the tag, and creates a GitHub release with the zip attached. Its notes list the commit titles since the previous release, grouped into features, fixes, performance work and everything else.
 
 `npm run package` builds the zip on its own, from the files committed at `HEAD`.

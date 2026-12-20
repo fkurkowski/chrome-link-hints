@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { extensionFiles } from "./release.mjs";
+import { extensionFiles, releaseNotes } from "./release.mjs";
 
 test("the zip holds the manifest, the worker, what the worker imports, and every content script", () => {
   const manifest = {
@@ -19,4 +19,13 @@ test("the real manifest's files all exist and include every script the extension
   for (const name of files) assert.ok(fs.existsSync(new URL(`../${name}`, import.meta.url)), `${name} is missing`);
   for (const name of ["background.js", "web-url.js", "content.js", "session.js", "hints.js"]) assert.ok(files.includes(name), `${name} is left out`);
   assert.ok(!files.some((name) => name.endsWith(".test.js")), "a test file would ship");
+});
+
+test("release notes group commits by type and leave out release commits", () => {
+  const notes = releaseNotes(["chore: release 0.3.0", "perf: walk less", "fix(content): skip svg", "feat!: new keys", "docs: trim", "feat: frames", "not conventional"]);
+  assert.equal(notes, "## Features\n\n- feat!: new keys\n- feat: frames\n\n## Fixes\n\n- fix(content): skip svg\n\n## Performance\n\n- perf: walk less\n\n## Other\n\n- docs: trim\n- not conventional");
+});
+
+test("release notes are empty when only a release commit is in range", () => {
+  assert.equal(releaseNotes(["chore: release 0.3.1"]), "");
 });

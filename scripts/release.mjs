@@ -3,7 +3,8 @@
 //   check     refuses to release unless on an up-to-date main with nothing uncommitted
 //   sync      copies package.json's version into manifest.json, which is the version Chrome shows
 //   package   zips the files the extension loads, as committed at HEAD, into dist/
-//   publish   packages, pushes main with the new tag, and creates the GitHub release with the zip attached
+//   publish   packages, pushes main with the new tag, and creates the GitHub release with the zip and its notes
+//   notes     prints the notes for a release tag (default: the current version's), for fixing a release by hand
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,8 +29,26 @@ export function extensionFiles(manifest, readFile) {
   return [...files];
 }
 
+const SECTIONS = [
+  ["feat", "Features"],
+  ["fix", "Fixes"],
+  ["perf", "Performance"],
+];
+
+// Notes from Conventional Commit subjects, newest first: features, fixes and performance work get their own sections and everything else goes under Other. Release commits are left out. GitHub's own generated notes list merged pull requests, and this repository merges without them.
+export function releaseNotes(subjects) {
+  const groups = new Map([...SECTIONS.map(([, title]) => [title, []]), ["Other", []]]);
+  for (const subject of subjects) {
+    if (/^chore: release /.test(subject)) continue;
+    const type = subject.match(/^(\w+)(\([^)]*\))?!?:/)?.[1];
+    const title = SECTIONS.find(([key]) => key === type)?.[1] ?? "Other";
+    groups.get(title).push(`- ${subject}`);
+  }
+  return [...groups].filter(([, lines]) => lines.length).map(([title, lines]) => `## ${title}\n\n${lines.join("\n")}`).join("\n\n");
+}
+
 function git(...args) {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 function fail(message) {
@@ -75,16 +94,29 @@ function pack() {
   return out;
 }
 
+// The commits since the tag before this one, or the whole history for the first release.
+function notesFor(tag) {
+  let range = tag;
+  try {
+    range = `${git("describe", "--tags", "--abbrev=0", `${tag}^`)}..${tag}`;
+  } catch {}
+  return releaseNotes(git("log", "--format=%s", range).split("\n").filter(Boolean));
+}
+
+function notes() {
+  console.log(notesFor(process.argv[3] ?? `v${JSON.parse(git("show", "HEAD:manifest.json")).version}`));
+}
+
 function publish() {
   const zip = pack();
   const tag = `v${JSON.parse(git("show", "HEAD:manifest.json")).version}`;
   if (!git("tag", "--points-at", "HEAD").split("\n").includes(tag)) fail(`HEAD isn't tagged ${tag}. Run this through npm version, which makes the tag.`);
   execFileSync("git", ["push", "--follow-tags", "origin", "main"], { cwd: ROOT, stdio: "inherit" });
-  execFileSync("gh", ["release", "create", tag, zip, "--verify-tag", "--generate-notes", "--title", tag], { cwd: ROOT, stdio: "inherit" });
+  execFileSync("gh", ["release", "create", tag, zip, "--verify-tag", "--notes", notesFor(tag), "--title", tag], { cwd: ROOT, stdio: "inherit" });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const steps = { check, sync, package: pack, publish };
+  const steps = { check, sync, package: pack, publish, notes };
   const step = steps[process.argv[2]];
   if (!step) fail(`usage: release.mjs ${Object.keys(steps).join("|")}`);
   step();
