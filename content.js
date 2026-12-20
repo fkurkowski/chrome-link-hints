@@ -65,18 +65,19 @@
   }
 
   const openOrClosedShadowRoot = chrome.dom?.openOrClosedShadowRoot?.bind(chrome.dom);
-  // The only elements attachShadow accepts, besides custom elements. Asking the extension API about every other element is wasted time, and a large page has tens of thousands.
+  // The only elements attachShadow accepts, open or closed, besides custom elements. Every other element is ruled out by its tag before any costlier check, and a large page has tens of thousands.
   const SHADOW_HOST_TAGS = new Set([
-    "ARTICLE", "ASIDE", "BLOCKQUOTE", "BODY", "DIV", "FOOTER", "H1", "H2", "H3", "H4", "H5", "H6",
-    "HEADER", "MAIN", "NAV", "P", "SECTION", "SPAN",
+    "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "main", "nav", "p", "section", "span",
   ]);
 
   // Only HTML elements can host a shadow root, and chrome.dom.openOrClosedShadowRoot throws for any other element, such as SVG or MathML.
   function shadowRootOf(el) {
+    // localName, unlike tagName, is lowercase in XHTML documents too.
+    const name = el.localName;
+    if (!SHADOW_HOST_TAGS.has(name) && !name.includes("-")) return null;
     if (!(el instanceof HTMLElement)) return null;
-    if (el.shadowRoot) return el.shadowRoot;
-    if (!SHADOW_HOST_TAGS.has(el.tagName) && !el.localName.includes("-")) return null;
-    return openOrClosedShadowRoot?.(el) ?? null;
+    return el.shadowRoot ?? openOrClosedShadowRoot?.(el) ?? null;
   }
 
   // The document and every shadow root inside it, open or closed.
@@ -123,6 +124,12 @@
     return el;
   }
 
+  // Whether any part of the element's box is inside this frame's viewport. One layout query with no style; on a long page it rules out most candidates before the costlier checks.
+  function inViewport(el) {
+    const box = el.getBoundingClientRect();
+    return Math.min(box.right, window.innerWidth) - Math.max(box.left, 0) >= 1 && Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0) >= 1;
+  }
+
   // Visible part of the element's first rect that is inside this frame's viewport and not covered by another element, or null.
   function visibleRect(el) {
     const style = getComputedStyle(el);
@@ -148,7 +155,7 @@
     const seen = new Set();
     for (const root of rootList) {
       for (const el of root.querySelectorAll(CLICKABLE_SELECTOR)) {
-        if (el.disabled || insideAriaHidden(el)) continue;
+        if (el.disabled || !inViewport(el) || insideAriaHidden(el)) continue;
         const rect = visibleRect(el);
         if (!rect) continue;
         // One hint per spot, so a clickable nested in another (e.g. <a><span role=button>) doesn't stack hints.
