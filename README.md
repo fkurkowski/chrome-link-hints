@@ -1,6 +1,6 @@
 # Link Hints
 
-A small Chrome extension that copies Vimium's `f` and `F` link hints. It labels every visible link, button and other clickable element on the page, including those inside web components, and you type a label to use that element.
+A small Chrome extension that copies Vimium's `f` and `F` link hints. It labels every visible link, button and other clickable element on the page, including those inside iframes and web components, and you type a label to use that element.
 
 ## Keys
 

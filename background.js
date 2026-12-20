@@ -1,10 +1,34 @@
-// Opens links in a new background tab, next to the tab that asked for it.
+// Opens links in new tabs and relays hint messages between the frames of a tab.
+//
+// Relayed messages are stamped with the sending frame's id (`from`), so the receiver can answer it.
+
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (message?.type !== "openInNewTab" || !sender.tab) return;
-  chrome.tabs.create({
-    url: message.url,
-    active: false,
-    index: sender.tab.index + 1,
-    openerTabId: sender.tab.id,
+  const tabId = sender.tab?.id;
+  if (tabId === undefined) return;
+  switch (message?.type) {
+    case "openInNewTab":
+      chrome.tabs.create({ url: message.url, active: false, index: sender.tab.index + 1, openerTabId: tabId });
+      break;
+    case "broadcast":
+      chrome.tabs.sendMessage(tabId, { ...message.payload, from: sender.frameId }).catch(() => {});
+      break;
+    case "sendTo":
+      chrome.tabs
+        .sendMessage(tabId, { ...message.payload, from: sender.frameId }, { frameId: message.frameId })
+        .catch(() => {});
+      break;
+  }
+});
+
+// The controller of a hint session on a page with frames holds a port open while the session lasts. Chrome closes it when that frame is removed or navigates, which the frame can't report itself, so the other frames are told to close their hints. A session that ended normally gets a second, harmless `hide`.
+chrome.runtime.onConnect.addListener((port) => {
+  const tabId = port.sender?.tab?.id;
+  if (port.name !== "session" || tabId === undefined) return;
+  let session;
+  port.onMessage.addListener((message) => {
+    session = message?.session;
+  });
+  port.onDisconnect.addListener(() => {
+    if (session) chrome.tabs.sendMessage(tabId, { type: "hide", session, from: port.sender.frameId }).catch(() => {});
   });
 });
