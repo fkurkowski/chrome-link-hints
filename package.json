@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "verify": "node .claude/skills/verify-link-hints/scripts/drive.mjs all"
+    "verify": "node .claude/skills/verify-link-hints/scripts/drive.mjs all",
+    "verify:perf": "node .claude/skills/verify-link-hints/scripts/drive.mjs perf"
   },
   "devDependencies": {
     "puppeteer": "26.3.0"

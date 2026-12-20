@@ -7,15 +7,16 @@ A page with iframes is hinted as one page: the top page and every visible iframe
 - `filter-across-frames` hides non-matching hints in every frame and marks the typed letter in each.
 - `close-across-frames` closes hints in every frame on Esc or a click.
 - `close-from-any-frame` closes hints on Esc or a click inside a frame without hints, and on a scroll of a top page without hints.
-- `new-session-replaces-old` lets `f` pressed in another frame replace the open session, so no frame keeps swallowing keys for the old one.
+- `new-session-replaces-old` lets `f` pressed in another frame replace the open session, so no frame keeps swallowing keys for the old one. Unit-tested in `session.test.js`.
 - `controller-frame-gone` closes hints everywhere when the frame where `f` was pressed is removed or navigates.
-- `scroll-before-draw` closes hints on a scroll that comes after the frames collected their targets but before they drew them.
+- `scroll-before-draw` closes hints on a scroll that comes after the frames collected their targets but before they drew them. Unit-tested in `session.test.js`.
 - `new-tab-from-frame` makes `F` on a link inside a cross-origin frame open it in a new tab.
 - `start-in-frame` lets `f` pressed while focus is inside a frame label the top page too, and lets a top-page label typed there follow the top-page link.
-- `worker-asleep` shows hints in every frame when `f` has to wake a stopped worker.
-- `large-top-page` keeps the top page's hints when walking it takes longer than the wait for frames.
-- `back-to-back` opens hints for an `f` pressed right after Esc or right after a label, before the previous session's messages come back.
-- `early-keys` applies a label typed before labels are handed out, once they are.
+- `worker-asleep` shows hints in every frame when `f` has to wake a stopped worker (driven in `worker-stopped`).
+- `large-top-page` keeps the top page's hints when walking it takes longer than the wait for frames (driven in the `large-page` performance drive).
+- `back-to-back` opens hints for an `f` pressed right after Esc or right after a label, before the previous session's messages come back. Unit-tested in `session.test.js`.
+- `early-keys` applies a label typed before labels are handed out, once they are. Unit-tested in `session.test.js`.
+- `foreign-frames` takes labels and keys only from the frame that started the session. Unit-tested in `session.test.js`.
 - `object-frames` hints HTML documents in `<object>` and `<embed>` like iframes.
 
 ## How to reach it (user POV)
@@ -32,15 +33,14 @@ Preconditions:
 - **Esc and click.** `Escape` closes hints everywhere (`h.hintsGone()`). Press `f` again, then click empty space in the top page: hints close everywhere.
 - **F from a frame link.** Press `F`, wait for hints, and type the label of `#frame-link` in the cross-origin frame. A page target with `frame.html?cross#frame-target` appears.
 - **Start in a frame.** Focus `#frame-link` inside the cross-origin frame and press `f`. The top page has hints too. Typing the label of `#visible-link` makes the top page's hash `#visible`.
+- **Object frames.** On `/frames-outer.html`, prepend `<object data="/frame.html?object">` and wait for its content script. Press `f`: both the `<iframe>` and the `<object>` draw hints.
 
 `/frames-session.html` has links in the top page, a cross-origin frame without clickables (`frames-empty.html`, `#empty-frame`) and a same-origin `frame.html` (`#link-frame`). Its body counts the keydowns it receives in `data-page-keys`. `/frames-outer.html` has no clickables of its own and a cross-origin `frame.html`.
 
 - **Close from any frame** (`frames-dismiss`). On `/frames-session.html`, press `f`, focus `#empty-frame` with `page.focus` (no mousedown) and press `Escape`: hints close everywhere. Reload, press `f`, click inside `#empty-frame`: hints close everywhere. On `/frames-outer.html`, focus `#frame-link`, press `f` (only the frame has hints) and `window.scrollBy` the top page: hints close.
-- **New session replaces the old** (`frames-sessions`). On `/frames-session.html`, press `f` in the top page, focus `#frame-link` in `#link-frame` and press `f` there. The first letter of a two-letter label typed there filters the hints, which shows the frame steers the new session. `Escape`: hints close. Focus `#top-link` and press `x`: `data-page-keys` goes up by one.
 - **Controller frame gone** (`frames-controller-gone`). Focus `#frame-link` in `#link-frame` and press `f`; the top page has hints. Remove `#link-frame`: hints close everywhere. Reload, repeat, and set `#link-frame`'s `src` to another page instead: hints close everywhere.
-- **Scroll before drawing** (`frames-scroll-before-show`). On `/frames-session.html`, append an iframe on `/hang`, which never loads and so never reports; the top page then draws hints only after the 200 ms collect timeout. First press `f` without scrolling: hints appear, which proves the "no hints" outcome below means the scroll closed them; `Escape` closes them. Press `f`, scroll the top page by 100 px 60 ms later, and wait 500 ms. Either no hints are up, or the hint for `#lower-link` sits at its scrolled position (the scroll came before the page collected its targets).
 
-- **Races** (`frames-races`). On `/frames-session.html`: `h.stopWorker()` then `f`, three times: hints in the top page and the frame each time. Append 100,000 spans and press `f`: `#top-link` has a hint. Press `Escape` and `f` back to back: hints open; type `#top-link`'s label and `f` back to back: the hash is `#top` and hints open; `Escape` closes them and a following `x` reaches the page. Append an iframe on `/hang`, read `#lower-link`'s label, close, then press `f` and that label back to back: the hash is `#lower`. On `/frames-outer.html`, append `<object data="/frame.html?object">`: three `f` presses each draw hints in both frames.
+Which session a message belongs to, which frame may send it, and what arrives in what order is logic in `session.js`, covered by `session.test.js` with a fake worker that delivers messages in an order each test chooses. The drives cover what needs Chrome: real frames in separate processes, focus moving between them, and the worker relaying.
 
 ## Gotchas
 

@@ -29,7 +29,7 @@ Failure modes. The extension calls no network service; its one cross-process dep
 | Page served with HTTP 500 | `/status500` serves `basic.html` with status 500. |
 | Page where content scripts can't run | `chrome://version`. |
 
-A worker that answers with an error doesn't apply: `content.js` never waits for a reply. `F` sends `openInNewTab` and moves on. On pages with frames, the frame where `f` was pressed relays through the worker, so a stopped worker is woken by the first message: it waits up to 2 s for the top frame's report, then 200 ms more for frames that haven't reported. The `frames-races` drive presses `f` with the worker stopped.
+A worker that answers with an error doesn't apply: `content.js` never waits for a reply. `F` sends `openInNewTab` and moves on. On pages with frames, the frame where `f` was pressed relays through the worker, so a stopped worker is woken by the first message: it waits up to 2 s for the top frame's report, then 200 ms more for frames that haven't reported. The `worker-stopped` drive presses `f` on such a page with the worker stopped; `session.test.js` covers the waits with a fake clock.
 
 ## Doctor
 
@@ -44,8 +44,9 @@ It launches one instance, reads the manifest through the service worker, loads `
 ```sh
 node .claude/skills/verify-link-hints/scripts/drive.mjs --list        # names of all drives
 node .claude/skills/verify-link-hints/scripts/drive.mjs smoke new-tab  # chosen drives
-node .claude/skills/verify-link-hints/scripts/drive.mjs all            # everything, about 20–25 s on four cores; `large-page` alone takes about 11 s
-node .claude/skills/verify-link-hints/scripts/drive.mjs --serial all   # one drive at a time, about 70 s
+node .claude/skills/verify-link-hints/scripts/drive.mjs all            # every drive except performance drives, about 7 s on four cores
+node .claude/skills/verify-link-hints/scripts/drive.mjs --serial all   # one drive at a time
+node .claude/skills/verify-link-hints/scripts/drive.mjs perf           # performance drives only (large-page), about 25 s
 ```
 
 Each drive gets a fresh instance, prints `PASS` or `FAIL` with each failed check and its detail, and the command exits 1 if any check failed. Drives run side by side, one per CPU core and at most eight at once; `--jobs N` or `VERIFY_JOBS=N` changes the limit and `--serial` is `--jobs 1`. Run serially to rule out load, such as when a frame drive fails only alongside others. Results print in the order the drives were named whatever the limit, and `summary.json` keeps that order.
@@ -69,8 +70,9 @@ To add a drive, add an entry to `DRIVES` in `scripts/drive.mjs`, add or extend a
 
 Changed files are matched against the `Covers:` paths in `features/README.md`; run those features' drives plus `smoke`.
 
-- `content.js`, `hints.js`, `manifest.json` and `background.js` are the broad paths: every feature goes through them, and `background.js` relays every message between frames. A change to any of them runs `all`. So does a change to `scripts/harness.mjs` or a fixture.
-- A change to `README.md` or `hints.test.js` only needs `npm test`.
+- Logic that needs no browser is unit-tested with `npm test`: labels (`hints.js`), sessions across frames (`session.js`) and which URLs `F` opens (`web-url.js`). Prefer a unit test there over a drive; drives are for what needs Chrome.
+- `content.js`, `session.js`, `hints.js`, `web-url.js`, `manifest.json` and `background.js` are the broad paths: every feature goes through them, and `background.js` relays every message between frames. A change to any of them, to `scripts/harness.mjs` or to a fixture runs `npm test` and `all`. A change to how the page is scanned (`roots`, `collectTargets`, `countFrames` in `content.js`) also runs `perf`.
+- A change to `README.md` or a `*.test.js` file only needs `npm test`.
 - Before merging or opening a pull request, apply the same rule to the whole branch diff (`git diff --name-only main...HEAD`).
 
 Every report states which drives ran and which changed paths made them necessary.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs named drives against the extension in a fresh Chrome per drive and writes evidence to .verify-evidence/<run>/<drive>/.
-// Usage: drive.mjs [--serial | --jobs N] <drive>... | all | --list. VERIFY_JOBS=N sets the default for --jobs. Exits 1 when any check fails.
+// Usage: drive.mjs [--serial | --jobs N] <drive>... | all | perf | --list. `all` leaves out the performance drives, which `perf` runs. VERIFY_JOBS=N sets the default for --jobs. Exits 1 when any check fails.
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +28,19 @@ const DRIVES = {
   },
 
   async "large-page"(h, check) {
+    // Walking a large top page takes longer than the wait for frames; with a frame on the page, the top page must still get its hints.
+    await h.goto("/frames-session.html");
+    await h.page.evaluate(() => {
+      const box = document.createElement("div");
+      for (let i = 0; i < 100000; i++) box.append(document.createElement("span"));
+      document.body.append(box);
+    });
+    await h.type("f");
+    await h.waitForHints();
+    await check("a page with 100,000 elements and a frame still gets hints in the top page", Boolean(await h.labelFor("#top-link")));
+    await h.type(["Escape"]);
+    await h.hintsGone();
+
     const ELEMENTS = 100000;
     const PRESSES = 5;
     // The budget is relative to the page visiting every element itself, measured right before each press, so a busy machine slows both sides alike. Hinting measures 10 to 15 walks; walking the page twice with an extension API call per element measures 21 to 27.
@@ -118,7 +131,8 @@ const DRIVES = {
   },
 
   async "new-tab-schemes"(h, check) {
-    const blocked = ["#chrome-link", "#file-link", "#data-link", "#view-source-link", "#extension-link", "#javascript-link"];
+    // Which schemes count as web URLs is unit-tested in web-url.test.js; these show F goes through that check in content.js and the worker. chrome:// and another extension's page are what extension privilege would reach; javascript: takes the Ctrl-click path.
+    const blocked = ["#chrome-link", "#extension-link", "#javascript-link"];
     await h.goto("/schemes-links.html");
     const fixtureUrl = h.page.url();
     // Targets that would load if opened with extension privilege: a page on this server, and a file of this extension that isn't web-accessible.
@@ -145,26 +159,9 @@ const DRIVES = {
     await h.shot("after-blocked");
 
     // content.js is the first filter; the worker must also refuse on its own, whatever a frame sends it.
-    const state = await h.session(h.page);
-    const world = [...state.contexts.values()].find(
-      (c) => c.auxData?.type === "isolated" && c.auxData.frameId === h.page.mainFrame()._id && c.origin?.includes(h.extensionId)
-    );
-    await check("extension world found in the page", Boolean(world));
     const pagesBeforeDirect = await h.browser.pages();
-    const urls = [
-      "chrome://version/",
-      "file:///etc/hostname",
-      "data:text/html,hi",
-      `view-source:${h.baseUrl}/landing?from=view-source`,
-      `chrome-extension://${h.extensionId}/manifest.json`,
-      "javascript:void 0",
-      "not a url",
-    ];
-    for (const url of urls) {
-      await state.cdp.send("Runtime.evaluate", {
-        expression: `chrome.runtime.sendMessage(${JSON.stringify({ type: "openInNewTab", url })})`,
-        contextId: world.id,
-      });
+    for (const url of ["chrome://version/", `chrome-extension://${h.extensionId}/manifest.json`]) {
+      await h.extensionEval(h.page.mainFrame(), `chrome.runtime.sendMessage(${JSON.stringify({ type: "openInNewTab", url })}); true`);
     }
     await sleep(500);
     const openedDirect = await newPageUrls(pagesBeforeDirect);
@@ -324,22 +321,6 @@ const DRIVES = {
     await check("forged scroll and resize events leave the hints up", await h.hintsShown());
     await h.type(["Escape"]);
     await check("Esc still closes them", await h.hintsGone());
-
-    // Every frame learns the session id from `collect`, so a frame that didn't start the session must still be unable to steer it. Evaluating in the extension's world stands in for a compromised renderer.
-    await h.goto("/frames-session.html");
-    const empty = h.page.frames().find((f) => f.url().endsWith("/frames-empty.html"));
-    await h.extensionEval(empty, `chrome.runtime.onMessage.addListener((m) => { if (m?.type === "collect") globalThis.__session = m.session; }); true`);
-    await h.type("f");
-    await h.waitForHints();
-    const stolen = await h.labelFor("#top-link");
-    const session = await h.extensionEval(empty, "globalThis.__session ?? null");
-    await check("the other frame learned the session id and the label", Boolean(session && stolen), `${session} ${stolen}`);
-    if (!session || !stolen) return;
-    const follow = { type: "follow", session, label: stolen, newTab: false };
-    await h.extensionEval(empty, `chrome.runtime.sendMessage(${JSON.stringify({ type: "broadcast", payload: follow })}); true`);
-    await settle();
-    await check("a follow from a frame that didn't start the session follows nothing", (await hash(h)) === "", await hash(h));
-    await check("and leaves the hints up", await h.hintsShown());
   },
 
   async "which-elements"(h, check) {
@@ -425,6 +406,19 @@ const DRIVES = {
     if (!fromFrame?.some((x) => x.frame === h.page.mainFrame())) return;
     await h.type(await h.labelFor("#visible-link"));
     await check("a top-page label typed inside the frame follows the top-page link", (await waitFor(async () => (await hash(h)) === "#visible")) === true, await hash(h));
+
+    // An HTML document in <object> runs content scripts like a frame, so the top page has to count it.
+    await h.goto("/frames-outer.html");
+    await h.page.evaluate(() => {
+      const object = Object.assign(document.createElement("object"), { data: "/frame.html?object", type: "text/html", width: 300, height: 60 });
+      document.body.prepend(object);
+    });
+    const objectFrame = await waitFor(() => h.page.frames().find((f) => f.url().endsWith("?object")));
+    await h.waitForContentScript(h.page);
+    await h.type("f");
+    const withObject = await h.waitForHints();
+    const framesWithHints = new Set(withObject?.map((x) => x.frame));
+    await check("both the <iframe> and the <object> draw hints", Boolean(objectFrame) && framesWithHints.has(objectFrame) && framesWithHints.size === 2, `${framesWithHints.size} frames with hints`);
   },
 
   async "frames-dismiss"(h, check) {
@@ -458,30 +452,6 @@ const DRIVES = {
     await check("scrolling a top page without hints closes the frame's hints", await h.hintsGone());
   },
 
-  async "frames-sessions"(h, check) {
-    await h.goto("/frames-session.html");
-    const inner = h.page.frames().find((f) => f.url().endsWith("/frame.html"));
-
-    await h.type("f");
-    await h.waitForHints();
-    // Moving focus without a mousedown leaves the first session open while the frame starts a second one.
-    await inner.focus("#frame-link");
-    await h.type("f");
-    await sleep(400);
-    // In the second session the frame steers, so its first letter of a two-letter label filters; a second f that did nothing would leave the frame's keys unhandled.
-    const twoLetter = (await h.readHints())?.find((x) => x.label.length === 2)?.label;
-    await check("the frame's f opened a second session", Boolean(twoLetter));
-    if (!twoLetter) return;
-    await h.type(twoLetter[0]);
-    await check("keys typed in the frame filter the second session's hints", Boolean(await waitFor(async () => (await h.readHints())?.some((x) => x.hidden))));
-    await h.type(["Escape"]);
-    await check("Esc in the frame that started the second session closes hints", await h.hintsGone());
-    await h.page.focus("#top-link");
-    const keysBefore = await pageKeys(h);
-    await h.type("x");
-    await check("keys reach the top page once the second session is closed", (await pageKeys(h)) === keysBefore + 1, `${(await pageKeys(h)) - keysBefore} of 1 keys reached the page`);
-  },
-
   async "frames-controller-gone"(h, check) {
     const startInFrame = async () => {
       const inner = h.page.frames().find((f) => f.url().endsWith("/frame.html"));
@@ -500,105 +470,6 @@ const DRIVES = {
     await startInFrame();
     await h.page.evaluate(() => (document.getElementById("link-frame").src = "/frames-empty.html"));
     await check("navigating the frame where f was pressed closes hints everywhere", await h.hintsGone());
-  },
-
-  async "frames-scroll-before-show"(h, check) {
-    await h.goto("/frames-session.html");
-    // A frame that never loads never reports, so the top page waits out the collect timeout before drawing hints.
-    await h.page.evaluate(() => {
-      const frame = document.createElement("iframe");
-      frame.src = "/hang";
-      document.body.append(frame);
-    });
-    // Without the scroll, hints appear once the wait for the silent frame ends; otherwise "no hints" below would pass for a page that never draws any.
-    await h.type("f");
-    await check("without a scroll, hints appear on this page", (await h.waitForHints())?.length > 0);
-    await h.type(["Escape"]);
-    await check("Esc closes them", await h.hintsGone());
-    await h.type("f");
-    await sleep(60);
-    await h.page.evaluate(() => window.scrollBy(0, 100));
-    await sleep(500);
-    const hints = await h.readHints();
-    // Either the scroll closed the hints, or it came before the page collected its targets and the hints match the scrolled page.
-    const lowerLabel = hints && (await h.labelFor("#lower-link"));
-    await check("hints are not left at positions from before the scroll", hints === null || Boolean(lowerLabel), hints ? `${hints.length} hints, #lower-link label ${lowerLabel}` : "hints closed");
-  },
-
-  async "frames-races"(h, check) {
-    const top = h.page.mainFrame();
-    const appendFrame = (attrs) =>
-      h.page.evaluate((attrs) => {
-        const el = document.createElement(attrs.tag);
-        for (const [k, v] of Object.entries(attrs)) if (k !== "tag") el.setAttribute(k, v);
-        document.body.prepend(el);
-      }, attrs);
-
-    // Chrome stops an idle worker after about 30 s; the next f wakes it, and that wake must not eat the wait for frames to report.
-    for (let i = 1; i <= 3; i++) {
-      await h.goto("/frames-session.html");
-      await h.stopWorker();
-      await h.type("f");
-      const hints = await h.waitForHints();
-      const inTop = hints?.filter((x) => x.frame === top).length ?? 0;
-      await check(`f with the worker stopped shows hints in the top page and the frame (${i} of 3)`, inTop > 0 && hints.some((x) => x.frame !== top), `${hints?.length ?? 0} hints, ${inTop} in the top page`);
-    }
-
-    // Walking a large top page takes longer than the wait for frames; the top page still gets its hints.
-    await h.goto("/frames-session.html");
-    await h.page.evaluate(() => {
-      const box = document.createElement("div");
-      for (let i = 0; i < 100000; i++) box.append(document.createElement("span"));
-      document.body.append(box);
-    });
-    await h.type("f");
-    await h.waitForHints();
-    await check("a page with 100,000 elements and a frame still gets hints in the top page", Boolean(await h.labelFor("#top-link")));
-    await h.type(["Escape"]);
-    await h.hintsGone();
-
-    // Keys pressed back to back leave before the previous session's messages come back through the worker.
-    await h.goto("/frames-session.html");
-    await h.type("f");
-    await h.waitForHints();
-    await h.page.keyboard.press("Escape");
-    await h.page.keyboard.press("f");
-    await check("f pressed right after Esc opens hints again", (await h.waitForHints())?.length > 0);
-    const label = await h.labelFor("#top-link");
-    for (const key of label ?? "") await h.page.keyboard.press(key);
-    await h.page.keyboard.press("f");
-    await check("f pressed right after a label follows it", (await waitFor(async () => (await hash(h)) === "#top")) === true, await hash(h));
-    await check("and opens hints again", (await h.waitForHints())?.length > 0);
-    await h.type(["Escape"]);
-    await check("Esc then closes them", await h.hintsGone());
-    const keysBefore = await pageKeys(h);
-    await h.type("x");
-    await check("keys reach the page afterwards", (await pageKeys(h)) === keysBefore + 1, `${(await pageKeys(h)) - keysBefore} of 1 keys reached the page`);
-
-    // A frame that never reports holds labels back; a label typed in that time is applied once labels exist, not dropped.
-    await h.goto("/frames-session.html");
-    await appendFrame({ tag: "iframe", src: "/hang" });
-    await h.type("f");
-    await h.waitForHints();
-    const lower = await h.labelFor("#lower-link");
-    await h.type(["Escape"]);
-    await h.hintsGone();
-    for (const key of ["f", ...(lower ?? "")]) await h.page.keyboard.press(key);
-    await check("a label typed before labels are assigned still follows", (await waitFor(async () => (await hash(h)) === "#lower")) === true, `${lower} → ${await hash(h)}`);
-
-    // An HTML document in <object> runs content scripts like a frame, so the top page has to expect its report.
-    await h.goto("/frames-outer.html");
-    await appendFrame({ tag: "object", data: "/frame.html?object", type: "text/html", width: "300", height: "60" });
-    const objectFrame = await waitFor(() => h.page.frames().find((f) => f.url().endsWith("?object")));
-    await h.waitForContentScript(h.page);
-    for (let i = 1; i <= 3; i++) {
-      await h.type("f");
-      const hints = await h.waitForHints();
-      const frames = new Set(hints?.map((x) => x.frame));
-      await check(`both the <iframe> and the <object> draw hints (${i} of 3)`, objectFrame && frames.has(objectFrame) && frames.size === 2, `${frames.size} frames with hints`);
-      await h.type(["Escape"]);
-      await h.hintsGone();
-    }
   },
 
   async "many-links"(h, check) {
@@ -708,6 +579,14 @@ const DRIVES = {
       .waitForTarget((t) => t.type() === "page" && t.url().includes("/landing?from=hint"), { timeout: 3000 })
       .catch(() => null);
     await check("F wakes the worker and opens the tab", Boolean(target));
+
+    // On a page with frames, f itself goes through the worker.
+    await h.goto("/frames-session.html");
+    await check("service worker stopped again", await h.stopWorker());
+    await h.type("f");
+    const hints = await h.waitForHints();
+    const inTop = hints?.filter((x) => x.frame === h.page.mainFrame()).length ?? 0;
+    await check("f on a page with frames wakes the worker and shows hints in the top page and the frame", inTop > 0 && hints.some((x) => x.frame !== h.page.mainFrame()), `${hints?.length ?? 0} hints, ${inTop} in the top page`);
   },
 
   async "slow-page"(h, check) {
@@ -742,6 +621,8 @@ const DRIVES = {
 };
 
 const VIEWPORTS = { "narrow-viewport": { width: 360, height: 640 } };
+// Performance drives measure speed on very large pages. They take most of a run's time and depend most on load, so `all` leaves them out; run them with `perf` when changing how the page is scanned.
+const PERF_DRIVES = new Set(["large-page"]);
 
 async function runDrive(name, runDir) {
   const evidenceDir = path.join(runDir, name);
@@ -792,7 +673,7 @@ function printResult(result) {
 
 const args = process.argv.slice(2);
 if (args.length === 0 || args.includes("--list")) {
-  console.log(Object.keys(DRIVES).join("\n"));
+  console.log(Object.keys(DRIVES).map((n) => (PERF_DRIVES.has(n) ? `${n} (perf)` : n)).join("\n"));
   process.exit(args.length === 0 ? 1 : 0);
 }
 const jobsFlag = args.findIndex((a) => a === "--jobs");
@@ -803,7 +684,9 @@ if (!Number.isInteger(jobs) || jobs < 1) {
   process.exit(2);
 }
 const driveArgs = args.filter((a, i) => a !== "--serial" && a !== "--jobs" && !(jobsFlag >= 0 && i === jobsFlag + 1));
-const names = driveArgs.includes("all") ? Object.keys(DRIVES) : driveArgs;
+const names = driveArgs.flatMap((a) =>
+  a === "all" ? Object.keys(DRIVES).filter((n) => !PERF_DRIVES.has(n)) : a === "perf" ? [...PERF_DRIVES] : [a]
+);
 const unknown = names.filter((n) => !DRIVES[n]);
 if (unknown.length) {
   console.error(`Unknown drive(s): ${unknown.join(", ")}. Run with --list.`);

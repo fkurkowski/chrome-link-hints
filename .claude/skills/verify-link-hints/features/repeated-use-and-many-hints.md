@@ -8,7 +8,7 @@ Hints keep working when used over and over on one page, when the screen is full 
 - `open-close` opens and closes hints repeatedly without leaving overlays behind.
 - `same-link-twice` follows the same link again after following another.
 - `stale-target` covers a target removed from the page while hints are up.
-- `large-page` keeps `f` fast on a page with 100,000 elements.
+- `large-page` keeps `f` fast on a page with 100,000 elements, and keeps the top page's hints when such a page also has a frame. It is a performance drive: `all` leaves it out and `perf` runs it.
 
 ## How to reach it (user POV)
 
@@ -24,7 +24,7 @@ Preconditions:
 - **Open and close** (`repeated-use`). On `/basic.html`, press `f` then `Escape` five times. No `[data-link-hints]` element is left.
 - **Same link twice.** Follow `#link-1`, then `#link-2`, then `#link-1` again. The hash matches each time.
 - **Stale target.** Press `f`, remove `#link-4` from the page, and type its label. The hints close, nothing throws, and the hash stays empty: as the README says, a removed element's label only hides the hints.
-- **Large page** (`large-page`). On `/basic.html`, append 100,000 empty `<span>`s with `page.evaluate`, then press `f` once to absorb the new elements' first style and layout. Over five presses, compare each press's round trip with the time the page takes to visit every element itself (`querySelectorAll("*")` reading `shadowRoot`), measured just before it. The median ratio is at most 18, every press shows hints, and `#link-3` can still be followed. Screenshot: hints shown.
+- **Large page** (`large-page`, run with `drive.mjs perf`). On `/frames-session.html`, append 100,000 empty `<span>`s and press `f`: `#top-link` has a hint, because the wait for frames starts only once the top frame has reported. Then on `/basic.html`, append 100,000 empty `<span>`s with `page.evaluate`, then press `f` once to absorb the new elements' first style and layout. Over five presses, compare each press's round trip with the time the page takes to visit every element itself (`querySelectorAll("*")` reading `shadowRoot`), measured just before it. The median ratio is at most 18, every press shows hints, and `#link-3` can still be followed. Screenshot: hints shown.
 
 ## Gotchas
 

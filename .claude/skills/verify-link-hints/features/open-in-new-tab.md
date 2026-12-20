@@ -23,8 +23,8 @@ Preconditions:
 - **Open** (`new-tab`). Record `h.tabs()`, press `F`, and type the label for `#landing-link`. A page target with `/landing?from=hint` appears.
 - **Check placement.** In a second `h.tabs()`, the new row has `active: false`, `index` equal to the current tab's index + 1, and `openerTabId` equal to the current tab's id.
 - **Check the current tab.** Its URL is still `/basic.html` with no hash, and it is still active.
-- **Refuse other schemes** (`new-tab-schemes`). For each non-http link, press `F` and type its label. After 500 ms, no new page target shows anything other than `chrome-error://`, and the current tab is still on the fixture.
-- **Refuse in the worker.** Evaluate `chrome.runtime.sendMessage({ type: "openInNewTab", url })` in the extension's world of the page (from `h.session(h.page).contexts`) for each non-http URL and for one that doesn't parse. No new page target appears.
+- **Refuse other schemes** (`new-tab-schemes`). Which schemes pass is unit-tested in `web-url.test.js`; the drive shows `F` goes through that check. For `#chrome-link`, `#extension-link` and `#javascript-link`, press `F` and type its label. After 500 ms, no new page target shows anything other than `chrome-error://`, and the current tab is still on the fixture.
+- **Refuse in the worker.** With `h.extensionEval(h.page.mainFrame(), …)`, send `openInNewTab` for `chrome://version/` and this extension's `manifest.json` straight to the worker. No new page target appears.
 - **Still open web links.** Press `F` and type the label for `#http-link`. A background tab opens on `/landing?from=schemes`.
 
 ## Gotchas
