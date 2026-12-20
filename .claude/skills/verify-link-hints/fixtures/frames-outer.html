@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: links only inside a frame</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  iframe { display: block; height: 60px; border: 1px solid #ccc; }
+  #spacer { height: 2000px; }
+</style>
+</head>
+<body>
+<p>Plain text and nothing to click; the only links are inside the frame.</p>
+<iframe id="cross-frame" title="cross-origin frame with links"></iframe>
+<div id="spacer"></div>
+<script>
+  // 127.0.0.1 and localhost are different sites, so Chrome runs this frame in its own process, like a real third-party embed.
+  document.getElementById("cross-frame").src = `http://localhost:${location.port}/frame.html?cross`;
+</script>
+</body>
+</html>

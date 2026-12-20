@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: slow page</title>
+</head>
+<body>
+<p>The image below points at an endpoint that accepts the connection and never answers, so the page's load event never fires.</p>
+<img src="/hang" alt="never loads" width="40" height="40">
+<p><a id="slow-link" href="#slow-target">Link on a page that never finishes loading</a></p>
+</body>
+</html>

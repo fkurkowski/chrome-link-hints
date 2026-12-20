@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: frames session</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  .row { height: 28px; }
+  iframe { display: block; height: 60px; border: 1px solid #ccc; margin-bottom: 8px; }
+  #spacer { height: 2000px; }
+</style>
+</head>
+<body>
+<div class="row"><a id="top-link" href="#top">Top link</a></div>
+<iframe id="empty-frame" title="frame without clickables"></iframe>
+<iframe id="link-frame" src="/frame.html" title="same-origin frame with links"></iframe>
+<div class="row"><a id="lower-link" href="#lower">Lower link</a></div>
+<div id="spacer"></div>
+<script>
+  // Counts keys the page itself receives, so drives can check the extension hides keys from it.
+  document.body.dataset.pageKeys = "0";
+  document.addEventListener("keydown", () => {
+    document.body.dataset.pageKeys = String(+document.body.dataset.pageKeys + 1);
+  });
+  // 127.0.0.1 and localhost are different sites, so Chrome runs this frame in its own process, like a real third-party embed.
+  document.getElementById("empty-frame").src = `http://localhost:${location.port}/frames-empty.html`;
+</script>
+</body>
+</html>

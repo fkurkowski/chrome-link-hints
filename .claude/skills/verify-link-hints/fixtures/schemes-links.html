@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: link schemes</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  a { display: block; margin: 8px 0; }
+</style>
+</head>
+<body>
+<!-- A web page can't open these itself, so F must not open them either. -->
+<a id="chrome-link" href="chrome://version/">chrome://version/</a>
+<a id="file-link" href="file:///etc/hostname">file:///etc/hostname</a>
+<a id="data-link" href="data:text/html,hi">data:text/html,hi</a>
+<a id="view-source-link" href="view-source:http://127.0.0.1/landing">view-source:http://127.0.0.1/landing</a>
+<a id="extension-link" href="chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/x.html">chrome-extension://…/x.html</a>
+<a id="javascript-link" href="javascript:void 0">javascript:void 0</a>
+<a id="http-link" href="/landing?from=schemes">Landing page</a>
+</body>
+</html>

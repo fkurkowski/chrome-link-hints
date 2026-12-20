@@ -24,4 +24,7 @@ Content scripts can't run on Chrome's own pages (`chrome://`, the Web Store), so
 
 ## Tests
 
-Run `npm test`, with Node 20 or later, for the unit tests of the hint label generator. They need no browser.
+Run `npm install` once, with Node 22.12 or later.
+
+- `npm test` runs the unit tests for the hint label generator. It needs no browser.
+- `npm run verify` loads the extension into a headless Chrome for Testing through Puppeteer and drives it with real key presses on local fixture pages. It covers following links, opening new tabs, typing in text fields, which elements get hints, and failure cases such as a reloaded extension or a page that never finishes loading. Evidence (screenshots, logs, check results) goes to `.verify-evidence/`. To run single drives, see `.claude/skills/verify-link-hints/SKILL.md`.

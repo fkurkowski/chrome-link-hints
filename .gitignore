@@ -1,2 +1,3 @@
 node_modules
+.verify-evidence/
 .claude/worktrees/

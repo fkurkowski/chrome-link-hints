@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: visibility</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  .row { height: 28px; }
+  #overlay { position: absolute; left: 0; width: 100%; height: 28px; background: rgba(40, 40, 40, 0.9); }
+  #below-fold { display: block; margin-top: 3000px; }
+</style>
+</head>
+<body>
+<div class="row"><a id="visible-link" href="#visible">Visible link</a></div>
+<div class="row"><div id="role-button" role="button">Role button</div></div>
+<div class="row"><div id="onclick-div" onclick="void 0">Onclick div</div></div>
+<div class="row"><div id="tabindex-div" tabindex="0">Tabindex div</div></div>
+<div class="row"><a id="outer-link" href="#nested"><span id="inner-button" role="button">Nested role button</span></a></div>
+<div class="row"><a id="hidden-link" href="#hidden" style="visibility: hidden">Hidden link</a></div>
+<div class="row"><a id="transparent-link" href="#transparent" style="opacity: 0">Transparent link</a></div>
+<div class="row"><button id="disabled-button" disabled>Disabled button</button></div>
+<div class="row" aria-hidden="true"><a id="aria-hidden-link" href="#aria-hidden">Aria-hidden link</a></div>
+<div class="row"><div id="overlay"></div><a id="covered-link" href="#covered">Covered link</a></div>
+<div class="row"><div id="shadow-host"></div></div>
+<div class="row"><div id="closed-shadow-host"></div></div>
+<div class="row" style="height: 40px"><iframe id="frame" src="/frame.html" title="same-origin frame" style="height: 36px; border: 0"></iframe></div>
+<div class="row" style="height: 40px"><iframe id="srcdoc-frame" title="srcdoc frame" style="height: 36px; border: 0" srcdoc="<a id='srcdoc-link' href='#srcdoc-target'>Link inside a srcdoc iframe</a>"></iframe></div>
+<div class="row" style="height: 40px"><iframe id="cross-frame" title="cross-origin frame" style="height: 36px; border: 0"></iframe></div>
+<a id="below-fold" href="#below">Below the fold</a>
+<iframe id="offscreen-frame" src="/frame.html?offscreen" title="offscreen frame" style="display: block; margin-top: 200px; height: 36px; border: 0"></iframe>
+<script>
+  document.getElementById("shadow-host").attachShadow({ mode: "open" }).innerHTML = '<button id="shadow-button">Button in open shadow root</button>';
+  // Closed roots are unreachable from outside, so the fixture keeps a handle for drives to locate the button.
+  const closedRoot = document.getElementById("closed-shadow-host").attachShadow({ mode: "closed" });
+  closedRoot.innerHTML = '<button>Button in closed shadow root</button>';
+  window.__closedShadowButton = closedRoot.querySelector("button");
+  // 127.0.0.1 and localhost are different sites, so Chrome runs this frame in its own process, like a real third-party embed.
+  document.getElementById("cross-frame").src = `http://localhost:${location.port}/frame.html?cross`;
+</script>
+</body>
+</html>

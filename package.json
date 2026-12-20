@@ -2,6 +2,10 @@
   "name": "link-hints",
   "private": true,
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "verify": "node .claude/skills/verify-link-hints/scripts/drive.mjs all"
+  },
+  "devDependencies": {
+    "puppeteer": "26.3.0"
   }
 }

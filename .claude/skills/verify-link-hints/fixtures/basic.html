@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Hints fixture: basic</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  nav a { display: inline-block; margin: 4px 8px; }
+  section { margin: 12px 0; }
+  #edge-link { float: right; }
+</style>
+</head>
+<body>
+<nav>
+  <a id="link-1" href="#target-1">One</a>
+  <a id="link-2" href="#target-2">Two</a>
+  <a id="link-3" href="#target-3">Three</a>
+  <a id="link-4" href="#target-4">Four</a>
+  <a id="link-5" href="#target-5">Five</a>
+  <a id="link-6" href="#target-6">Six</a>
+  <a id="link-7" href="#target-7">Seven</a>
+  <a id="link-8" href="#target-8">Eight</a>
+  <a id="link-9" href="#target-9">Nine</a>
+  <a id="link-10" href="#target-10">Ten</a>
+  <a id="link-11" href="#target-11">Eleven</a>
+  <a id="link-12" href="#target-12">Twelve</a>
+  <a id="edge-link" href="#target-edge">Edge</a>
+</nav>
+<section>
+  <a id="landing-link" href="/landing?from=hint">Landing page</a>
+  <button id="counter-button" data-clicks="0" onclick="this.dataset.clicks = +this.dataset.clicks + 1">Count clicks</button>
+</section>
+<section>
+  <label>Name <input id="name-input" type="text"></label>
+  <label>Notes <textarea id="notes"></textarea></label>
+  <div id="editable" contenteditable="true" style="border: 1px solid #999; padding: 4px; min-height: 20px;"></div>
+</section>
+<section>
+  <div id="open-shadow-host"></div>
+  <div id="closed-shadow-host"></div>
+</section>
+<section>
+  <svg id="svg-icon" width="16" height="16" viewBox="0 0 16 16" aria-label="icon"><circle cx="8" cy="8" r="6" fill="#c38a22"/></svg>
+  <math id="math-formula"><mi>x</mi><mo>=</mo><mn>1</mn></math>
+</section>
+<div id="spacer" style="height: 2000px"></div>
+<script>
+  // Counts keys the page itself receives, so drives can check the extension hides keys from it.
+  document.body.dataset.pageKeys = "0";
+  document.addEventListener("keydown", () => {
+    document.body.dataset.pageKeys = String(+document.body.dataset.pageKeys + 1);
+  });
+
+  const openRoot = document.getElementById("open-shadow-host").attachShadow({ mode: "open" });
+  openRoot.innerHTML = '<input id="open-shadow-input" type="text" placeholder="open shadow input">';
+
+  // Closed roots are unreachable from outside, so the fixture keeps a handle for drives to focus it.
+  const closedRoot = document.getElementById("closed-shadow-host").attachShadow({ mode: "closed" });
+  closedRoot.innerHTML = '<input type="text" placeholder="closed shadow input">';
+  window.__closedShadowInput = closedRoot.querySelector("input");
+</script>
+</body>
+</html>
