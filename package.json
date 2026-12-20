@@ -1,10 +1,15 @@
 {
   "name": "link-hints",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
-    "test": "node --test '*.test.js' '.claude/skills/verify-link-hints/scripts/*.test.mjs'",
+    "test": "node --test '*.test.js' 'scripts/*.test.mjs' '.claude/skills/verify-link-hints/scripts/*.test.mjs'",
     "verify": "node .claude/skills/verify-link-hints/scripts/drive.mjs all",
-    "test:perf": "node .claude/skills/verify-link-hints/scripts/perf.mjs"
+    "test:perf": "node .claude/skills/verify-link-hints/scripts/perf.mjs",
+    "package": "node scripts/release.mjs package",
+    "preversion": "node scripts/release.mjs check && npm test && npm run verify",
+    "version": "node scripts/release.mjs sync && git add manifest.json",
+    "postversion": "node scripts/release.mjs publish"
   },
   "devDependencies": {
     "puppeteer": "26.3.0"
