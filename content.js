@@ -1,6 +1,6 @@
 // Link hints: `f` clicks the chosen element, `F` opens it in a new tab.
 //
-// A page without frames is hinted entirely here. A page with frames is hinted as a whole: the frame where `f` was pressed is the controller, every frame (top page included) collects and draws its own hints, and the controller hands out labels and decides what each key does. Frames talk only through the background worker.
+// A page without frames is hinted entirely here. A page with frames is hinted as a whole: the frame where `f` was pressed is the controller, every frame (top page included) collects and draws its own hints, and the controller hands out labels and decides what each key does. Frames talk only through the background worker, which carries messages only from this extension's own content scripts. Those start and steer hints only on trusted user input, so key, mouse, scroll and resize events dispatched by page script are ignored, and a frame accepts labels and keys only from the frame that started its session. A frame whose renderer process is compromised can still start a session of its own, as if the user had pressed `f` there.
 (() => {
   const CLICKABLE_SELECTOR = [
     "a[href]",
@@ -62,8 +62,8 @@
    */
   let controller = null;
   /**
-   * The session this frame takes part in, from its `collect` (or its hints, without frames) until the session closes: { session, port }.
-   * Every frame of the page joins, hints or not, so input anywhere on the page can close the session. `port` is open only in the controller's frame.
+   * The session this frame takes part in, from its `collect` (or its hints, without frames) until the session closes: { session, from, port }.
+   * Every frame of the page joins, hints or not, so input anywhere on the page can close the session. `from` is the frame that started it; `port` is open only in that frame.
    */
   let active = null;
 
@@ -275,12 +275,13 @@
   }
 
   // Listening from the moment the frame joins, not from when it draws, also catches a scroll between collecting targets and drawing them, which would leave hints at stale positions.
-  function join(session) {
+  // `from` is the frame that started the session; only it may hand out labels and send keys.
+  function join(session, from) {
     leave(session);
     if (active) return;
-    active = { session, port: null };
-    window.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", dismiss);
+    active = { session, from, port: null };
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
   }
 
   // Drops what this frame holds for the sessions `match` accepts: its controller, its hints and the targets waiting for labels.
@@ -294,8 +295,8 @@
     if (active && match(active.session)) {
       active.port?.disconnect();
       active = null;
-      window.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
     }
   }
 
@@ -304,6 +305,9 @@
   // Drops only `session`: its messages come back through the worker, after the user may already have started the next one.
   const close = (session) => drop((s) => s === session);
 
+  function onScrollOrResize(event) {
+    if (event.isTrusted) dismiss();
+  }
 
   // A frame can't report its own removal, so the controller's frame holds a port that the background closes the session on when Chrome disconnects it.
   function watchController(session) {
@@ -473,6 +477,7 @@
   }
 
   function onKeyDown(event) {
+    if (!event.isTrusted) return;
     if (orphaned()) return;
     if (controller) {
       onKeyDownActive(event);
@@ -495,12 +500,14 @@
 
   // Swallow keyup/keypress while this frame controls hints so the page doesn't react.
   function swallow(event) {
+    if (!event.isTrusted) return;
     if (orphaned() || !controller) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }
 
-  function onMousedown() {
+  function onMousedown(event) {
+    if (!event.isTrusted) return;
     if (controller || shown || active) dismiss();
   }
 
@@ -509,7 +516,7 @@
       case "collect": {
         // A new session replaces whatever this frame still holds from an older one.
         if (active?.session !== message.session) {
-          join(message.session);
+          join(message.session, message.from);
           if (controller?.session === message.session) watchController(message.session);
         }
         const rootList = [...roots()];
@@ -533,15 +540,15 @@
         if (controller.reports.has(TOP_FRAME_ID) && controller.reports.size >= controller.expected) assignLabels();
         break;
       case "show":
-        if (pending?.session === message.session) showHints(message.session, pending.targets, message.labels);
+        if (pending?.session === message.session && active?.from === message.from) showHints(message.session, pending.targets, message.labels);
         pending = null;
         break;
       case "filter":
-        if (shown?.session === message.session) renderTyped(message.typed);
+        if (shown?.session === message.session && active?.from === message.from) renderTyped(message.typed);
         break;
       case "follow":
         // Every frame of the session leaves it, including frames that drew no hints.
-        if (active?.session === message.session) followLabel(message.session, message.label, message.newTab);
+        if (active?.session === message.session && active.from === message.from) followLabel(message.session, message.label, message.newTab);
         break;
       // Any frame of the session may close it: a click, scroll or Esc anywhere hides hints everywhere.
       case "hide":

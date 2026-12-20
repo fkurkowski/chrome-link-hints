@@ -1,6 +1,6 @@
 // Opens links in new tabs and relays hint messages between the frames of a tab.
 //
-// Relayed messages are stamped with the sending frame's id (`from`), so the receiver can answer it.
+// Relayed messages are stamped with the sending frame's id (`from`), so the receiver can answer it. Only this extension's own content scripts can post into this channel, and they start sessions only on trusted user input, so a web page can't forge what arrives. The worker doesn't check which frame may send what; each frame does (see content.js).
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   const tabId = sender.tab?.id;
