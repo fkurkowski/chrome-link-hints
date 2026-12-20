@@ -37,7 +37,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Narrow viewport](./narrow-viewport.md): 360 px wide. Drive: `narrow-viewport`. Covers: `content.js`.
 - [Keyboard-only use](./keyboard-only.md): no mouse at any step. Drive: `keyboard-only`. Covers: `content.js`.
 - [Events forged by page scripts](./untrusted-events.md): synthetic keys and mousedowns from the page or any frame open, type, follow and dismiss nothing. Drive: `untrusted-events`. Unit tests: `session.test.js`. Covers: `content.js`, `session.js`, `background.js`.
-- [Repeated use and many hints](./repeated-use-and-many-hints.md): 200 links, a page with 100,000 elements, opening and closing repeatedly, the same link twice, a target removed while hints are up. Drives: `many-links`, `repeated-use`, and the performance drive `large-page`. Covers: `hints.js`, `content.js`, `session.js`.
+- [Repeated use and many hints](./repeated-use-and-many-hints.md): 200 links, a page with 100,000 elements, opening and closing repeatedly, the same link twice, a target removed while hints are up. Drives: `many-links`, `repeated-use`, `large-page`. Covers: `hints.js`, `content.js`, `session.js`.
 
 ## Conditions that don't apply
 

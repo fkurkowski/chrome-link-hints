@@ -44,9 +44,8 @@ It launches one instance, reads the manifest through the service worker, loads `
 ```sh
 node .claude/skills/verify-link-hints/scripts/drive.mjs --list        # names of all drives
 node .claude/skills/verify-link-hints/scripts/drive.mjs smoke new-tab  # chosen drives
-node .claude/skills/verify-link-hints/scripts/drive.mjs all            # every drive except performance drives, about 7 s on four cores
+node .claude/skills/verify-link-hints/scripts/drive.mjs all            # every drive, about 13 s on four cores
 node .claude/skills/verify-link-hints/scripts/drive.mjs --serial all   # one drive at a time
-node .claude/skills/verify-link-hints/scripts/drive.mjs perf           # performance drives only (large-page), about 25 s
 ```
 
 Each drive gets a fresh instance, prints `PASS` or `FAIL` with each failed check and its detail, and the command exits 1 if any check failed. Drives run side by side (`DEFAULT_JOBS` in `drive.mjs`); `--jobs N` or `VERIFY_JOBS=N` changes the limit and `--serial` is `--jobs 1`. Run serially to rule out load, such as when a frame drive fails only alongside others. Results print in the order the drives were named whatever the limit, and `summary.json` keeps that order.
@@ -71,11 +70,25 @@ To add a drive, add an entry to `DRIVES` in `scripts/drive.mjs`, add or extend a
 Changed files are matched against the `Covers:` paths in `features/README.md`; run those features' drives plus `smoke`.
 
 - Logic that needs no browser is unit-tested with `npm test`: labels (`hints.js`), sessions across frames (`session.js`) and which URLs `F` opens (`web-url.js`). Prefer a unit test there over a drive; drives are for what needs Chrome.
-- `content.js`, `session.js`, `hints.js`, `web-url.js`, `manifest.json` and `background.js` are the broad paths: every feature goes through them, and `background.js` relays every message between frames. A change to any of them, to `scripts/harness.mjs` or to a fixture runs `npm test` and `all`. A change to how the page is scanned (`roots`, `collectTargets`, `countFrames` in `content.js`) also runs `perf`.
+- `content.js`, `session.js`, `hints.js`, `web-url.js`, `manifest.json` and `background.js` are the broad paths: every feature goes through them, and `background.js` relays every message between frames. A change to any of them, to `scripts/harness.mjs` or to a fixture runs `npm test` and `all`. A change to how the page is scanned or hints are drawn (`roots`, `collectTargets`, `visibleRect`, `countFrames`, `draw` in `content.js`) also runs the performance run with `--compare main` (see Performance).
 - A change to `README.md` or a `*.test.js` file only needs `npm test`.
 - Before merging or opening a pull request, apply the same rule to the whole branch diff (`git diff --name-only main...HEAD`).
 
 Every report states which drives ran and which changed paths made them necessary.
+
+## Performance
+
+```sh
+npm run test:perf                              # every page, 10 presses each, about a minute
+npm run test:perf -- --compare main            # also main's extension, presses taking turns
+npm run test:perf -- --samples 20 long-list    # chosen pages, more presses
+```
+
+`scripts/perf.mjs` loads each page in `scripts/perf-pages.mjs`, presses `f` twice to warm up, then presses it `--samples` times and closes the hints after each. A page script installed before any other records each press on the page's own clock: when the trusted keydown happened, when the last frame's hint overlay joined its document (drawn), and when the next frame after that was produced (on screen). The DevTools round trip of the key press isn't counted. The table gives the element count, the hints shown, and min, median and max of the time until hints are on screen. A page fails when its median is over its budget (`SCENARIOS` in `perf.mjs`) or a press shows no hints.
+
+Budgets only catch a page becoming slow enough for a user to notice, and they have to hold on a busy machine. To see whether a change made hinting slower, use `--compare <ref>`: it unpacks the ref's extension with `git archive`, runs it in a second Chrome, and alternates presses between the two, so load that comes and goes during the run hits both. A page counts as slower or faster only past both margins in `perf-stats.mjs`; a slower page fails the run.
+
+The run uses one Chrome, two with `--compare`, one press at a time, so run it alone rather than next to `drive.mjs all`. `perf.json` in the run folder holds every sample. To find where a slow page spends its time, profile it: DevTools `Profiler.start` on `(await h.session(h.page)).cdp` covers the content script too.
 
 ## Evidence
 
@@ -86,7 +99,7 @@ Each run writes `.verify-evidence/<timestamp>-<runner pid>/` (gitignored), with 
 - `instance.json`: Chrome PID, profile folder, runner PID, port, extension ID and Chrome version.
 - `NN-<step>.png`: screenshots before and after key actions, including screenshots of failures.
 
-`summary.json` sits at the run root. Doctor runs write `.verify-evidence/<timestamp>-doctor/`.
+`summary.json` sits at the run root. Doctor runs write `.verify-evidence/<timestamp>-doctor/`, and performance runs `.verify-evidence/<timestamp>-<pid>-perf/` with `perf.json` and, with `--compare`, the ref's extension in `base-extension/`.
 
 What counts as proof is the side effect, not just the screen: the URL hash after following a link, the button's `data-clicks`, the focused element and a field's value, the new tab's `active`, `index` and `openerTabId` from `chrome.tabs`, and the page's own keydown count. Quote the failed check lines and point at the run folder when reporting.
 
@@ -108,6 +121,7 @@ All under `.claude/skills/verify-link-hints/`; the scripts are executable.
 
 - `scripts/harness.mjs`: `launch()` returns the instance `h` the drives use; its methods are defined there.
 - `scripts/drive.mjs`: the drives, described above.
+- `scripts/perf.mjs`, `scripts/perf-pages.mjs`, `scripts/perf-stats.mjs`: the performance run, its pages, and its numbers (unit-tested by `npm test`).
 - `scripts/doctor.mjs`: the read-only health check.
 - `scripts/cleanup.mjs`: teardown after an interrupted run.
 - `fixtures/`: the pages drives load. The server's routes are listed above `startServer` in `harness.mjs`. Cross-origin frames are served from `localhost` instead of `127.0.0.1`, so Chrome runs them in their own process.

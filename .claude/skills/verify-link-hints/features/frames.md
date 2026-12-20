@@ -13,7 +13,7 @@ A page with iframes is hinted as one page: the top page and every visible iframe
 - `new-tab-from-frame` makes `F` on a link inside a cross-origin frame open it in a new tab.
 - `start-in-frame` lets `f` pressed while focus is inside a frame label the top page too, and lets a top-page label typed there follow the top-page link.
 - `worker-asleep` shows hints in every frame when `f` has to wake a stopped worker (driven in `worker-stopped`).
-- `large-top-page` keeps the top page's hints when walking it takes longer than the wait for frames (driven in the `large-page` performance drive).
+- `large-top-page` keeps the top page's hints when walking it takes longer than the wait for frames (driven in `large-page`).
 - `back-to-back` opens hints for an `f` pressed right after Esc or right after a label, before the previous session's messages come back. Unit-tested in `session.test.js`.
 - `early-keys` applies a label typed before labels are handed out, once they are. Unit-tested in `session.test.js`.
 - `foreign-frames` takes labels and keys only from the frame that started the session. Unit-tested in `session.test.js`.

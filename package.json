@@ -2,9 +2,9 @@
   "name": "link-hints",
   "private": true,
   "scripts": {
-    "test": "node --test",
+    "test": "node --test '*.test.js' '.claude/skills/verify-link-hints/scripts/*.test.mjs'",
     "verify": "node .claude/skills/verify-link-hints/scripts/drive.mjs all",
-    "test:perf": "node .claude/skills/verify-link-hints/scripts/drive.mjs perf"
+    "test:perf": "node .claude/skills/verify-link-hints/scripts/perf.mjs"
   },
   "devDependencies": {
     "puppeteer": "26.3.0"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs named drives against the extension in a fresh Chrome per drive and writes evidence to .verify-evidence/<run>/<drive>/.
-// Usage: drive.mjs [--serial | --jobs N] <drive>... | all | perf | --list. `all` leaves out the performance drives, which `perf` runs. VERIFY_JOBS=N sets the default for --jobs. Exits 1 when any check fails.
+// Usage: drive.mjs [--serial | --jobs N] <drive>... | all | --list. VERIFY_JOBS=N sets the default for --jobs. Exits 1 when any check fails. Speed is measured by perf.mjs, not here.
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -38,50 +38,6 @@ const DRIVES = {
     await h.type("f");
     await h.waitForHints();
     await check("a page with 100,000 elements and a frame still gets hints in the top page", Boolean(await h.labelFor("#top-link")));
-    await h.type(["Escape"]);
-    await h.hintsGone();
-
-    const ELEMENTS = 100000;
-    const PRESSES = 5;
-    // The budget is relative to the page visiting every element itself, measured right before each press, so a busy machine slows both sides alike. Hinting measures 10 to 15 walks; walking the page twice with an extension API call per element measures 21 to 27.
-    const MAX_WALKS = 18;
-    await h.goto("/basic.html");
-    await h.page.evaluate((n) => {
-      const box = document.createElement("div");
-      box.id = "large-box";
-      for (let i = 0; i < n; i++) box.append(document.createElement("span"));
-      document.body.append(box);
-    }, ELEMENTS);
-    // The first press after the page grows also pays for style and layout of the new elements, which the extension doesn't cause.
-    await h.page.keyboard.press("f");
-    await h.type(["Escape"]);
-    const ratios = [];
-    const details = [];
-    for (let i = 0; i < PRESSES; i++) {
-      const walkMs = await h.page.evaluate(() => {
-        const start = performance.now();
-        document.querySelectorAll("*").forEach((el) => el.shadowRoot);
-        return performance.now() - start;
-      });
-      // The key press returns once the page has handled the keydown, and hints on a page without frames are drawn inside that handler.
-      const start = Date.now();
-      await h.page.keyboard.press("f");
-      const pressMs = Date.now() - start;
-      ratios.push(pressMs / walkMs);
-      details.push(`${pressMs} ms / ${walkMs.toFixed(0)} ms`);
-      await check(`press ${i + 1} shows hints`, await h.hintsShown());
-      await h.type(["Escape"]);
-    }
-    const median = ratios.toSorted((a, b) => a - b)[Math.floor(PRESSES / 2)];
-    await check(
-      `hints with ${ELEMENTS} extra elements take at most ${MAX_WALKS} plain page walks`,
-      median <= MAX_WALKS,
-      `median ${median.toFixed(1)} walks; press / walk: ${details.join(", ")}`
-    );
-    await h.type("f");
-    await h.shot("hints-shown");
-    await h.type(await h.labelFor("#link-3"));
-    await check("hints still follow links", (await waitFor(async () => (await hash(h)) === "#target-3")) === true, await hash(h));
   },
 
   async "click-button"(h, check) {
@@ -621,8 +577,6 @@ const DRIVES = {
 };
 
 const VIEWPORTS = { "narrow-viewport": { width: 360, height: 640 } };
-// Performance drives measure speed on very large pages. They take most of a run's time and depend most on load, so `all` leaves them out; run them with `perf` when changing how the page is scanned.
-const PERF_DRIVES = new Set(["large-page"]);
 
 async function runDrive(name, runDir) {
   const evidenceDir = path.join(runDir, name);
@@ -647,7 +601,7 @@ async function runDrive(name, runDir) {
   return result;
 }
 
-// Each drive has its own Chrome, port and evidence folder, so drives run side by side. Each Chrome runs several processes, so one drive per core keeps the machine usable for other work; more makes the run little faster while checks that depend on timing lose margin: the many-links time limit, large-page, and the extension's own frame-collection timeouts.
+// Each drive has its own Chrome, port and evidence folder, so drives run side by side. Each Chrome runs several processes, so one drive per core keeps the machine usable for other work; more makes the run little faster while checks that depend on timing lose margin: the many-links time limit and the extension's own frame-collection timeouts.
 const DEFAULT_JOBS = Math.min(8, os.availableParallelism());
 
 // Runs up to `jobs` drives at a time and reports each result in the order the drives were named, as soon as every earlier one has finished.
@@ -673,7 +627,7 @@ function printResult(result) {
 
 const args = process.argv.slice(2);
 if (args.length === 0 || args.includes("--list")) {
-  console.log(Object.keys(DRIVES).map((n) => (PERF_DRIVES.has(n) ? `${n} (perf)` : n)).join("\n"));
+  console.log(Object.keys(DRIVES).join("\n"));
   process.exit(args.length === 0 ? 1 : 0);
 }
 const jobsFlag = args.findIndex((a) => a === "--jobs");
@@ -684,9 +638,7 @@ if (!Number.isInteger(jobs) || jobs < 1) {
   process.exit(2);
 }
 const driveArgs = args.filter((a, i) => a !== "--serial" && a !== "--jobs" && !(jobsFlag >= 0 && i === jobsFlag + 1));
-const names = driveArgs.flatMap((a) =>
-  a === "all" ? Object.keys(DRIVES).filter((n) => !PERF_DRIVES.has(n)) : a === "perf" ? [...PERF_DRIVES] : [a]
-);
+const names = driveArgs.flatMap((a) => (a === "all" ? Object.keys(DRIVES) : [a]));
 const unknown = names.filter((n) => !DRIVES[n]);
 if (unknown.length) {
   console.error(`Unknown drive(s): ${unknown.join(", ")}. Run with --list.`);

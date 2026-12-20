@@ -28,8 +28,8 @@ function manyLinksPage(count) {
 </head><body><main>${links}</main></body></html>`;
 }
 
-// Routes: fixture files by name, /many?n=N (N links in a grid that fits the default viewport), /landing (target for new-tab drives), /status500 (basic.html served with HTTP 500), /hang (accepts and never answers).
-export function startServer() {
+// Routes: fixture files by name, /many?n=N (N links in a grid that fits the default viewport), /landing (target for new-tab drives), /status500 (basic.html served with HTTP 500), /hang (accepts and never answers), and each path in `pages`, which maps a path to a function returning the page's HTML.
+export function startServer(pages = {}) {
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -38,6 +38,7 @@ export function startServer() {
       res.end(body);
     };
     if (url.pathname === "/hang") return;
+    if (Object.hasOwn(pages, url.pathname)) return html(200, pages[url.pathname](url.searchParams));
     if (url.pathname === "/many") return html(200, manyLinksPage(Number(url.searchParams.get("n") ?? 200)));
     if (url.pathname === "/landing") {
       return html(200, `<!doctype html><title>Landing</title><p id="landing">Landed${url.search}</p>`);
@@ -67,10 +68,10 @@ export function startServer() {
   });
 }
 
-// One isolated instance: its own HTTP port, its own throwaway Chrome profile, its own evidence folder.
-export async function launch({ evidenceDir, width = 1280, height = 800 }) {
+// One isolated instance: its own HTTP port, its own throwaway Chrome profile, its own evidence folder. `extension` is the folder loaded as the unpacked extension, the working tree by default; `pages` adds server routes (see startServer).
+export async function launch({ evidenceDir, width = 1280, height = 800, extension = REPO, pages }) {
   await fs.mkdir(evidenceDir, { recursive: true });
-  const server = await startServer();
+  const server = await startServer(pages);
   let browser;
   let workerTarget;
   let firstPage;
@@ -79,7 +80,7 @@ export async function launch({ evidenceDir, width = 1280, height = 800 }) {
   try {
     browser = await puppeteer.launch({
       headless: !process.env.HEADFUL,
-      enableExtensions: [REPO],
+      enableExtensions: [extension],
       defaultViewport: { width, height },
       // Fail a stuck protocol call in seconds; Puppeteer's 180 s default makes a hung drive look like a hung harness.
       protocolTimeout: 15000,
