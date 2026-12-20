@@ -42,10 +42,22 @@ export function compare(baseSamples, changeSamples) {
   }
   const beyond = Math.abs(deltaPct) > COMPARE_MIN_PCT && Math.abs(deltaMs) > COMPARE_MIN_MS;
   const agree = tailProbability(deltaMs > 0 ? slowerPairs : fasterPairs, pairs) < COMPARE_MAX_P;
-  return { baseMs, changeMs, deltaMs, deltaPct, slowerPairs, pairs, verdict: beyond && agree ? (deltaMs > 0 ? "slower" : "faster") : "same" };
+  return { baseMs, changeMs, deltaMs, deltaPct, slowerPairs, fasterPairs, pairs, verdict: beyond && agree ? (deltaMs > 0 ? "slower" : "faster") : "same" };
 }
 
-const NUMERIC = /^[-+]?[\d.,]+( ?%| ms)?$/;
+/** A comparison's verdict in words, with how many presses agree with it. */
+export function describe(d) {
+  if (d.verdict === "slower") return `slower in ${d.slowerPairs} of ${d.pairs} presses`;
+  if (d.verdict === "faster") return `faster in ${d.fasterPairs} of ${d.pairs} presses`;
+  return "no clear change";
+}
+
+/** Milliseconds as people read them: one decimal under 10 ms, whole numbers above. */
+export function formatMs(x) {
+  return `${x < 10 ? x.toFixed(1) : Math.round(x)} ms`;
+}
+
+const NUMERIC = /^[-+]?[\d.,]+(–[\d.,]+)?( ?%| ms)?$/;
 
 /** Lays out rows of strings in columns two spaces apart; a column whose cells below the header are all numbers is right-aligned. */
 export function table(rows) {

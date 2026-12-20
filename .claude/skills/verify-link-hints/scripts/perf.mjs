@@ -11,16 +11,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { launch, timestamp, waitFor, sleep, EVIDENCE_ROOT, REPO } from "./harness.mjs";
 import { PAGES } from "./perf-pages.mjs";
-import { summarize, compare, table, COMPARE_MIN_PCT, COMPARE_MIN_MS, COMPARE_MAX_P } from "./perf-stats.mjs";
+import { summarize, compare, describe, formatMs, table, tailProbability, COMPARE_MIN_PCT, COMPARE_MIN_MS, COMPARE_MAX_P } from "./perf-stats.mjs";
 
 // Budgets on the median time until hints are on screen. 100 ms is when a response stops feeling instant; the huge DOM is a stress page, where the budget catches the cost of walking it growing faster than the page.
 const SCENARIOS = [
-  { name: "article", url: "/perf/article", budgetMs: 100 },
-  { name: "long-list", url: "/perf/long-list?n=10000", budgetMs: 100 },
-  { name: "dense", url: "/perf/dense?n=500", budgetMs: 100 },
-  { name: "shadow", url: "/perf/shadow?n=1000", budgetMs: 100 },
-  { name: "frames", url: "/perf/frames", budgetMs: 100 },
-  { name: "huge-dom", url: "/perf/huge-dom?n=100000", budgetMs: 1000 },
+  { name: "article", about: "a long article, as most pages", url: "/perf/article", budgetMs: 100 },
+  { name: "long-list", about: "10,000 links, nearly all off screen", url: "/perf/long-list?n=10000", budgetMs: 100 },
+  { name: "dense", about: "500 links filling the screen", url: "/perf/dense?n=500", budgetMs: 100 },
+  { name: "shadow", about: "1,000 closed shadow roots", url: "/perf/shadow?n=1000", budgetMs: 100 },
+  { name: "frames", about: "5 frames, 2 of them cross-origin", url: "/perf/frames", budgetMs: 100 },
+  { name: "huge-dom", about: "100,000 elements, 10 links", url: "/perf/huge-dom?n=100000", budgetMs: 1000 },
 ];
 
 // The first presses on a page also pay for its first style and layout, and for compiling the content script's code, which a user pays once.
@@ -85,17 +85,27 @@ async function press(h, { countHints = false } = {}) {
   };
 }
 
+const USAGE = `Usage: npm run test:perf -- [--compare <git ref>] [--samples N] [page...]
+
+Times how long pressing f takes to put hints on screen, on each page below.
+  --compare <ref>  also run the extension as it is at <ref> and say which pages got slower or faster
+  --samples N      measured presses per page (default ${DEFAULT_SAMPLES})
+
+Pages:
+${SCENARIOS.map((s) => `  ${s.name.padEnd(10)} ${s.about}`).join("\n")}`;
+
 function parseArgs(argv) {
   const opts = { samples: DEFAULT_SAMPLES, compare: null, names: [] };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--compare") opts.compare = argv[++i];
+    if (argv[i] === "--help" || argv[i] === "-h") opts.help = true;
+    else if (argv[i] === "--compare") opts.compare = argv[++i];
     else if (argv[i] === "--samples") opts.samples = Number(argv[++i]);
     else opts.names.push(argv[i]);
   }
   if (!Number.isInteger(opts.samples) || opts.samples < 1) throw new Error("--samples takes a whole number of at least 1");
   if (opts.compare === undefined) throw new Error("--compare takes a git ref");
   const unknown = opts.names.filter((n) => !SCENARIOS.some((s) => s.name === n));
-  if (unknown.length) throw new Error(`unknown page(s): ${unknown.join(", ")}; pages: ${SCENARIOS.map((s) => s.name).join(", ")}`);
+  if (unknown.length) throw new Error(`Unknown page(s): ${unknown.join(", ")}.\n\n${USAGE}`);
   return opts;
 }
 
@@ -107,6 +117,8 @@ async function extractRef(ref, runDir) {
   execFileSync("tar", ["-x", "-C", dir], { input: archive });
   return dir;
 }
+
+const indent = (text) => text.replace(/^/gm, "  ");
 
 // Pairs each base press with the change press taken next to it. A page where no round of presses completed has nothing to compare.
 const comparison = (r) => (r.variants.every((v) => v.samples.length) ? compare(...r.variants.map((v) => v.samples.map((p) => p.paintMs))) : { verdict: "unmeasured", baseMs: NaN, changeMs: NaN, deltaMs: NaN, deltaPct: NaN, slowerPairs: 0, pairs: 0 });
@@ -122,7 +134,7 @@ async function measure(scenarios, variants, samples, evidenceDir) {
       instances.push(h);
     }
     for (const s of scenarios) {
-      process.stderr.write(`${s.name}…`);
+      process.stderr.write(`  ${s.name.padEnd(PAGE_WIDTH)} `);
       const taken = variants.map(() => []);
       const hints = [];
       const elements = [];
@@ -143,7 +155,10 @@ async function measure(scenarios, variants, samples, evidenceDir) {
         // Only complete rounds are kept, so base and change samples stay paired by index.
         if (round.every(Boolean)) round.forEach((p, i) => taken[i].push(p));
         else missed += 1;
+        process.stderr.write(round.every(Boolean) ? "." : "x");
       }
+      const medians = taken.map((t) => (t.length ? formatMs(summarize(t.map((p) => p.paintMs)).median) : "no hints"));
+      process.stderr.write(`  ${medians.at(-1)}${variants.length > 1 ? ` (${variants[0].ref}: ${medians[0]})` : ""}\n`);
       results.push({
         page: s.name,
         url: s.url,
@@ -159,7 +174,6 @@ async function measure(scenarios, variants, samples, evidenceDir) {
           samples: taken[i],
         })),
       });
-      process.stderr.write(" done\n");
     }
   } finally {
     for (const h of instances) await h.close().catch(() => {});
@@ -167,11 +181,16 @@ async function measure(scenarios, variants, samples, evidenceDir) {
   return results;
 }
 
-const ms = (x) => x.toFixed(1);
-const time = (x) => (x === undefined ? "—" : `${ms(x)} ms`);
+const PAGE_WIDTH = Math.max(...SCENARIOS.map((s) => s.name.length));
+const time = (x) => (x === undefined ? "—" : formatMs(x));
+const signed = (x, text) => `${x >= 0 ? "+" : "-"}${text}`;
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    console.log(USAGE);
+    return 0;
+  }
   const scenarios = opts.names.length ? SCENARIOS.filter((s) => opts.names.includes(s.name)) : SCENARIOS;
   // The PID keeps two runs started in the same millisecond apart.
   const runDir = path.join(EVIDENCE_ROOT, `${timestamp()}-${process.pid}-perf`);
@@ -180,13 +199,16 @@ async function main() {
   const variants = [{ name: "change", extension: REPO }];
   if (opts.compare) variants.unshift({ name: "base", ref: opts.compare, extension: await extractRef(opts.compare, runDir) });
 
+  console.log(`Timing how long f takes to put hints on screen, on ${scenarios.length} page${scenarios.length > 1 ? "s" : ""}: ${WARMUP_PRESSES} warm-up presses, then ${opts.samples} measured presses each, one dot per press.`);
+  if (opts.compare) console.log(`The extension at ${opts.compare} runs in a second Chrome, and the two take turns on every press.`);
+  console.log("");
   let results = await measure(scenarios, variants, opts.samples, path.join(runDir, "run"));
   const flagged = (rs) => (opts.compare ? rs.filter((r) => comparison(r).verdict === "slower").map((r) => r.page) : []);
   // One Chrome can run slower than the other for a whole run, which taking turns can't cancel; a page has to come out slower again in fresh instances to count.
   const suspects = flagged(results);
   let confirmed = suspects;
   if (suspects.length) {
-    process.stderr.write(`measuring ${suspects.join(", ")} again in fresh instances\n`);
+    process.stderr.write(`\n${suspects.join(", ")} came out slower than ${opts.compare}; measuring again in fresh Chromes to rule out one Chrome running slow:\n`);
     const rerun = await measure(scenarios.filter((s) => suspects.includes(s.name)), variants, opts.samples, path.join(runDir, "rerun"));
     confirmed = flagged(rerun);
     results = results.map((r) => ({ ...r, ...(suspects.includes(r.page) && { rerun: rerun.find((x) => x.page === r.page) }) }));
@@ -194,44 +216,46 @@ async function main() {
 
   const failures = [];
   const change = (r) => r.variants.at(-1);
-  const rows = [["page", "elements", "hints", "drawn median", "on screen min", "median", "max", "budget", ""]];
+  const rows = [["page", "what it tests", "elements", "hints", "median", "fastest–slowest", "budget", ""]];
   for (const r of results) {
     const c = change(r);
     const over = !c.paintMs || c.paintMs.median > r.budgetMs;
-    if (r.missed) failures.push(`${r.page}: ${r.missed} round(s) of presses where hints didn't show`);
+    if (r.missed) failures.push(`${r.page}: hints didn't show on ${r.missed} press${r.missed > 1 ? "es" : ""}`);
     if (!c.hints) failures.push(`${r.page}: no hints on the first press`);
-    if (over) failures.push(`${r.page}: median ${c.paintMs ? ms(c.paintMs.median) : "—"} ms is over the ${r.budgetMs} ms budget`);
+    if (c.paintMs && over) failures.push(`${r.page}: ${formatMs(c.paintMs.median)} is over its ${r.budgetMs} ms budget`);
     rows.push([
       r.page,
-      String(c.elements),
+      SCENARIOS.find((s) => s.name === r.page).about,
+      c.elements.toLocaleString("en-US"),
       String(c.hints),
-      time(c.hintsMs?.median),
-      time(c.paintMs?.min),
       time(c.paintMs?.median),
-      time(c.paintMs?.max),
+      c.paintMs ? `${Math.round(c.paintMs.min)}–${formatMs(c.paintMs.max)}` : "—",
       `${r.budgetMs} ms`,
       over ? "OVER" : "ok",
     ]);
   }
-  console.log(`\nTime from pressing f until hints are drawn (median) and on screen (min, median, max), over ${opts.samples} presses after ${WARMUP_PRESSES} warm-up presses:\n`);
-  console.log(table(rows));
+  console.log("\nTime from pressing f until hints are on screen, in this working tree:\n");
+  console.log(indent(table(rows)));
 
   if (opts.compare) {
-    const signed = (x, digits) => `${x >= 0 ? "+" : ""}${x.toFixed(digits)}`;
-    const cmp = [["page", `${opts.compare} median`, "working tree median", "change", "", "slower pairs", ""]];
+    const cmp = [["page", opts.compare, "working tree", "difference", "", ""]];
     for (const r of results) {
       const d = comparison(r.rerun ?? r);
-      const verdict = !r.rerun ? d.verdict : confirmed.includes(r.page) ? "slower, again on a rerun" : `${d.verdict} on a rerun`;
-      if (confirmed.includes(r.page)) failures.push(`${r.page}: ${ms(d.deltaMs)} ms (${d.deltaPct.toFixed(0)}%) slower than ${opts.compare}, twice`);
-      cmp.push([r.page, `${ms(d.baseMs)} ms`, `${ms(d.changeMs)} ms`, `${signed(d.deltaMs, 1)} ms`, `${signed(d.deltaPct, 0)}%`, `${d.slowerPairs}/${d.pairs}`, verdict]);
+      const slow = confirmed.includes(r.page);
+      if (slow) failures.push(`${r.page}: ${formatMs(d.deltaMs)} slower than ${opts.compare}, on two runs`);
+      const verdict = d.verdict === "unmeasured" ? "not measured" : r.rerun ? (slow ? `${describe(d)}, again in fresh Chromes` : `${describe(d)} in fresh Chromes`) : describe(d);
+      cmp.push([r.page, time(d.baseMs), time(d.changeMs), signed(d.deltaMs, formatMs(Math.abs(d.deltaMs))), signed(d.deltaPct, `${Math.abs(d.deltaPct).toFixed(0)}%`), verdict]);
     }
-    console.log(`\nWorking tree against ${opts.compare}, presses taking turns. A difference counts past both ${COMPARE_MIN_PCT}% and ${COMPARE_MIN_MS} ms when the pairs agree beyond chance (p < ${COMPARE_MAX_P}); a page that comes out slower is measured again in fresh instances, and those numbers are shown:\n`);
-    console.log(table(cmp));
+    const needed = Array.from({ length: opts.samples + 1 }, (_, k) => k).find((k) => tailProbability(k, opts.samples) < COMPARE_MAX_P);
+    console.log(`\nCompared with ${opts.compare} (median time until hints are on screen):\n`);
+    console.log(indent(table(cmp)));
+    console.log(`\n  A page is faster or slower only when its median moves by more than ${COMPARE_MIN_PCT}% and ${COMPARE_MIN_MS} ms${needed === undefined ? "; with this few presses, none can" : ` and at least ${needed} of ${opts.samples} presses agree`}.`);
   }
 
   await fs.writeFile(path.join(runDir, "perf.json"), JSON.stringify({ samples: opts.samples, warmup: WARMUP_PRESSES, compare: opts.compare, results }, null, 2));
-  console.log(failures.length ? `\nFAIL\n${failures.map((f) => `  ✗ ${f}`).join("\n")}` : "\nPASS");
-  console.log(`\nEvidence: ${path.relative(REPO, runDir)}/`);
+  const passed = `every page is within its budget${opts.compare ? ` and none is slower than ${opts.compare}` : ""}`;
+  console.log(failures.length ? `\nFAIL\n${failures.map((f) => `  ✗ ${f}`).join("\n")}` : `\nPASS: ${passed}.`);
+  console.log(`\nEvery press is in ${path.relative(REPO, runDir)}/perf.json`);
   return failures.length ? 1 : 0;
 }
 
