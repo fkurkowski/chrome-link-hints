@@ -74,13 +74,15 @@
     return el.shadowRoot ?? openOrClosedShadowRoot?.(el) ?? null;
   }
 
-  // The document and every shadow root inside it, open or closed.
-  function* roots(root = document) {
-    yield root;
-    for (const el of root.querySelectorAll("*")) {
-      const shadow = shadowRootOf(el);
-      if (shadow) yield* roots(shadow);
+  // The document and every shadow root inside it, open or closed, in document order. It visits every element of the page, so it keeps to an indexed loop, which costs less per element than a generator or an iterator.
+  function roots(root = document, list = []) {
+    list.push(root);
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const shadow = shadowRootOf(all[i]);
+      if (shadow) roots(shadow, list);
     }
+    return list;
   }
 
   function composedParent(node) {
@@ -323,7 +325,7 @@
     isTop: window === window.top,
     // One walk serves both questions; walking a large document is the slowest part of a key press.
     scan() {
-      const rootList = [...roots()];
+      const rootList = roots();
       return { targets: collectTargets(rootList), childFrames: countFrames(rootList) };
     },
     visible: visibleOnScreen,
