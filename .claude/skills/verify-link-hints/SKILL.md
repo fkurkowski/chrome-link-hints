@@ -29,7 +29,7 @@ Failure modes. The extension calls no network service; its one cross-process dep
 | Page served with HTTP 500 | `/status500` serves `basic.html` with status 500. |
 | Page where content scripts can't run | `chrome://version`. |
 
-A worker that answers with an error doesn't apply: `content.js` never waits for a reply. `F` sends `openInNewTab` and moves on. On pages with frames, the frame where `f` was pressed relays through the worker, so a stopped worker is woken by the first message: it waits up to 2 s for the top frame's report, then 200 ms more for frames that haven't reported. The `worker-stopped` drive presses `f` on such a page with the worker stopped; `session.test.js` covers the waits with a fake clock.
+A worker that answers with an error doesn't apply: `content.js` never waits for a reply. `F` sends `openInNewTab` and moves on. On pages with frames, the frame where `f` was pressed relays through the worker, so a stopped worker is woken by the first message: it waits up to 2 s for the top frame's report, then 150 ms more for frames that haven't reported. The `worker-stopped` drive presses `f` on such a page with the worker stopped; `session.test.js` covers the waits with a fake clock.
 
 ## Doctor
 

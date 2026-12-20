@@ -41,5 +41,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Conditions that don't apply
 
-- **External services refusing, hanging or answering 5xx:** the extension calls none. Its one cross-process dependency is its own service worker, covered by the reload and stopped-worker conditions. A worker that hangs or answers with an error doesn't apply: `content.js` never waits for a reply, and on pages with frames it stops waiting for frames after 200 ms. Hang and 5xx are applied to the page the extension runs on instead.
+- **External services refusing, hanging or answering 5xx:** the extension calls none. Its one cross-process dependency is its own service worker, covered by the reload and stopped-worker conditions. A worker that hangs or answers with an error doesn't apply: `content.js` never waits for a reply, and on pages with frames it stops waiting for frames after 150 ms. Hang and 5xx are applied to the page the extension runs on instead.
 - **Restart in the middle of a job:** the jobs that cross processes are `F` and hinting a page with frames. Restarting the extension while hints are open is part of [Extension reloaded](./extension-reloaded.md).

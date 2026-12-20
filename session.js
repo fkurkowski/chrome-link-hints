@@ -3,7 +3,7 @@
 // A page without frames is hinted entirely in its own frame. A page with frames is hinted as a whole: the frame where `f` was pressed is the controller, every frame (top page included) collects and draws its own hints, and the controller hands out labels and decides what each key does. Frames talk only through the background worker, which stamps each message with the sending frame's id (`from`). A frame takes labels and keys only from the frame that started its session; any frame of the session may close it.
 
 // How long the controller waits for the other frames once the top frame has reported. Frames where content scripts can't run (other extensions' pages, chrome:// frames) never answer. The wait starts at the top frame's report, not at the key press, so waking a stopped worker and walking a large top page don't use it up.
-const COLLECT_TIMEOUT_MS = 200;
+const COLLECT_TIMEOUT_MS = 150;
 // Bounds the wait for the top frame's own report, which needs only the worker; without it a dead worker would leave keys swallowed.
 const TOP_REPORT_TIMEOUT_MS = 2000;
 // Chrome's frame id for a tab's top frame.
