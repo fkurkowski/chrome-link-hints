@@ -1,0 +1,7 @@
+{
+  "name": "link-hints",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

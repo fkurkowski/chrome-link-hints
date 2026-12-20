@@ -20,9 +20,6 @@ Hints don't open while you are typing in a text field.
 
 Content scripts can't run on Chrome's own pages (`chrome://`, the Web Store), so hints don't work there.
 
-## Files
+## Tests
 
-- `manifest.json`: the extension manifest (Manifest V3).
-- `content.js`: finds clickable elements, draws the hints and handles keys.
-- `hints.js`: generates the hint labels. It has no DOM code, so you can test it in Node.
-- `background.js`: opens new tabs for `F`.
+Run `npm test`, with Node 20 or later, for the unit tests of the hint label generator. They need no browser.
