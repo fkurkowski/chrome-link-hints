@@ -405,6 +405,31 @@ const DRIVES = {
     const withObject = await h.waitForHints();
     const framesWithHints = new Set(withObject?.map((x) => x.frame));
     await check("both the <iframe> and the <object> draw hints", Boolean(objectFrame) && framesWithHints.has(objectFrame) && framesWithHints.size === 2, `${framesWithHints.size} frames with hints`);
+
+    // An image in <object> or <embed> has no document and never reports. Counted as a frame, it would hold the hints back until the wait for frames runs out; on a page with no other frame they are drawn within the key press.
+    await h.goto("/basic.html");
+    await h.page.evaluate(() => {
+      const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+      const object = Object.assign(document.createElement("object"), { data: png, type: "image/png", width: 20, height: 20 });
+      const embed = Object.assign(document.createElement("embed"), { src: png, type: "image/png", width: 20, height: 20 });
+      document.body.prepend(object, embed);
+      return new Promise((resolve) => object.addEventListener("load", resolve, { once: true }));
+    });
+    await h.type("f");
+    await check("an image in <object> or <embed> doesn't hold hints back as a frame would", await h.hintsShown());
+    await h.type(["Escape"]);
+
+    // Frames inside shadow roots aren't among the document's frames, so the top page has to find them itself.
+    await h.page.evaluate(() => {
+      const host = document.createElement("div");
+      host.attachShadow({ mode: "closed" }).innerHTML = '<iframe src="/frame.html?shadow" style="display: block; height: 40px"></iframe>';
+      document.body.prepend(host);
+    });
+    const shadowFrame = await waitFor(() => h.page.frames().find((f) => f.url().endsWith("?shadow")));
+    await h.waitForContentScript(h.page);
+    await h.type("f");
+    const withShadowFrame = await h.waitForHints();
+    await check("a frame inside a closed shadow root draws hints", Boolean(shadowFrame) && Boolean(withShadowFrame?.some((x) => x.frame === shadowFrame)), `${withShadowFrame?.length} hints`);
   },
 
   async "frames-dismiss"(h, check) {

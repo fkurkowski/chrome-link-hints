@@ -218,9 +218,13 @@
   }
 
   function countFrames(rootList = roots()) {
-    let count = 0;
-    // An HTML document in <object> or <embed> runs content scripts and reports like a frame. One showing an image never reports, which costs only the collect timeout.
-    for (const root of rootList) count += root.querySelectorAll("iframe, frame, object, embed").length;
+    // window.length counts the frames in the document without a query over it. That includes an HTML document in <object> or <embed>, which runs content scripts and reports like a frame, and leaves out one showing an image, which never reports and would hold every hint back until the wait for frames runs out.
+    let count = window.length;
+    // window.length leaves out frames inside shadow roots. An <object> without a document has a null contentWindow; an <embed> has no contentWindow at all, so one showing an image there still counts and costs that wait.
+    for (const root of rootList) {
+      if (root === document) continue;
+      for (const el of root.querySelectorAll("iframe, frame, object, embed")) if (el.contentWindow !== null) count += 1;
+    }
     return count;
   }
 
