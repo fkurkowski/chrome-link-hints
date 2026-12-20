@@ -11,7 +11,7 @@ A small Chrome extension that copies Vimium's `f` and `F` link hints. It labels 
 | `Backspace` | Delete the last typed character. |
 | `Esc` | Hide the hints. Scrolling, resizing or clicking also hides them. |
 
-Hints don't open while you are typing in a text field.
+Hints don't open while you are typing in a text field. If the page removes an element while its hint is shown, typing that label only hides the hints.
 
 ## Install
 

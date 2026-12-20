@@ -169,6 +169,9 @@
   }
 
   function follow(element, newTab) {
+    // The page removed the element while its hint was up; following it now would act on something the user can no longer see.
+    if (!element.isConnected) return;
+
     if (isEditable(element)) {
       element.focus();
       return;
