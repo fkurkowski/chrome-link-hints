@@ -24,5 +24,4 @@ Preconditions:
 
 ## Gotchas
 
-- Cause the reload by reinstalling, never by evaluating `chrome.runtime.reload()` through Puppeteer. That path leaves the restarted extension with no working content script, which a user can't cause.
 - Count page targets rather than calling `h.tabs()` after the reload: that evaluates in the old worker, which fails with "Target closed".

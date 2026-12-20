@@ -6,7 +6,7 @@ While hints are shown, each typed letter hides the hints that no longer match an
 
 - `filter` hides non-matching hints and marks the typed prefix.
 - `backspace` removes the last typed letter.
-- `ignore-other-keys` ignores keys outside the hint letters `sadfjklewcmpgh`.
+- `ignore-other-keys` ignores keys outside the hint letters (`HINT_CHARS` in `hints.js`).
 - `escape` closes hints without following anything.
 - `dismiss` closes hints on scroll, click or window resize.
 - `keys-hidden` stops key events from reaching the page while hints are shown.

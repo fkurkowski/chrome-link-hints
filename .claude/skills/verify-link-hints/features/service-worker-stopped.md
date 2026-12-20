@@ -23,5 +23,4 @@ Preconditions:
 
 ## Gotchas
 
-- Don't call `h.tabs()` or `h.worker().evaluate()` before stopping. Once Puppeteer has evaluated in the worker, a restarted worker stays stuck in `starting` and the tab never opens. That is a harness artifact, not a product failure.
 - Chrome's own idle stop also happens under Puppeteer (stopped by about 30 s when nothing has evaluated in the worker), so `h.stopWorker()` reaches the same state without the wait.
