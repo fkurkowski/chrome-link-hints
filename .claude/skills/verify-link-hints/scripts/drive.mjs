@@ -52,6 +52,24 @@ const DRIVES = {
     await check("a link on that page can still be followed", (await waitFor(async () => (await hash(h)) === "#top")) === true, await hash(h));
   },
 
+  async "xhtml-shadow-roots"(h, check) {
+    await h.goto("/shadow-roots.xhtml");
+    await check("page is served as XHTML", (await h.page.evaluate(() => document.contentType)) === "application/xhtml+xml");
+    await h.type("f");
+    await h.waitForHints();
+    await h.shot("hints-shown");
+    await check("plain link gets a hint", Boolean(await h.labelFor("#xhtml-link")));
+    await check("button inside an open shadow root gets a hint", Boolean(await h.labelFor("pierce/#open-button")));
+    const closedPos = await h.page.evaluate(() => {
+      const r = window.__closedShadowButton.getClientRects()[0];
+      return { left: r.left, top: r.top };
+    });
+    const hints = (await h.readHints()) ?? [];
+    await check("button inside a closed shadow root gets a hint", hints.some((x) => Math.abs(x.left - closedPos.left) < 0.5 && Math.abs(x.top - closedPos.top) < 0.5), `${hints.length} hints`);
+    await h.type(await h.labelFor("#xhtml-link"));
+    await check("typing the link's label follows it", (await waitFor(async () => (await hash(h)) === "#xhtml-target")) === true, await hash(h));
+  },
+
   async "click-button"(h, check) {
     await h.goto("/basic.html");
     await h.type("f");

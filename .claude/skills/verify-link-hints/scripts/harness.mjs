@@ -28,13 +28,13 @@ function manyLinksPage(count) {
 </head><body><main>${links}</main></body></html>`;
 }
 
-// Routes: fixture files by name, /many?n=N (N links in a grid that fits the default viewport), /landing (target for new-tab drives), /status500 (basic.html served with HTTP 500), /hang (accepts and never answers), and each path in `pages`, which maps a path to a function returning the page's HTML.
+// Routes: fixture files by name (`.xhtml` ones as XHTML), /many?n=N (N links in a grid that fits the default viewport), /landing (target for new-tab drives), /status500 (basic.html served with HTTP 500), /hang (accepts and never answers), and each path in `pages`, which maps a path to a function returning the page's HTML.
 export function startServer(pages = {}) {
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
-    const html = (status, body) => {
-      res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+    const html = (status, body, type = "text/html") => {
+      res.writeHead(status, { "content-type": `${type}; charset=utf-8` });
       res.end(body);
     };
     if (url.pathname === "/hang") return;
@@ -46,7 +46,7 @@ export function startServer(pages = {}) {
     const status = url.pathname === "/status500" ? 500 : 200;
     const name = url.pathname === "/status500" || url.pathname === "/" ? "basic.html" : path.basename(url.pathname);
     try {
-      html(status, await fs.readFile(path.join(FIXTURES, name)));
+      html(status, await fs.readFile(path.join(FIXTURES, name)), name.endsWith(".xhtml") ? "application/xhtml+xml" : "text/html");
     } catch {
       html(404, "not found");
     }

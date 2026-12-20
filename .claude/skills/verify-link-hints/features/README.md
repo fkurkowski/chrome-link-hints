@@ -25,7 +25,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Open in a new tab](./open-in-new-tab.md): `F` opens a link in a background tab next to the current one. Only `http` and `https` links; others get the page's own Ctrl-click. Drives: `new-tab`, `new-tab-schemes`. Unit tests: `web-url.test.js`. Covers: `background.js`, `content.js`, `web-url.js`, `manifest.json`.
 - [Typing hints](./hint-typing.md): filtering, Backspace, Esc, closing on scroll, click or resize, and keys kept from the page. Drives: `hint-typing`, `dismiss`. Unit tests: `session.test.js`. Covers: `content.js`, `session.js`, `hints.js`.
 - [Typing in text fields](./typing-in-text-fields.md): `f` and `F` type normally while a field has focus. Drive: `text-fields`. Covers: `content.js`.
-- [Which elements get hints](./which-elements-get-hints.md): visible, enabled, uncovered clickables, including inside shadow roots and iframes. Drive: `which-elements`. Covers: `content.js`, `manifest.json`, `background.js`.
+- [Which elements get hints](./which-elements-get-hints.md): visible, enabled, uncovered clickables, including inside shadow roots and iframes. Drives: `which-elements`, `xhtml-shadow-roots`. Covers: `content.js`, `manifest.json`, `background.js`.
 - [Hints across frames](./frames.md): one set of labels for the top page and its iframes, typed from whichever frame has focus and closed from any frame. Drives: `frames`, `frames-dismiss`, `frames-controller-gone`. Unit tests: `session.test.js`. Covers: `session.js`, `content.js`, `background.js`, `hints.js`, `manifest.json`.
 
 ## Failure conditions

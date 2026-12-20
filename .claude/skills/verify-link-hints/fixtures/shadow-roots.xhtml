@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head>
+<title>Link Hints fixture: shadow roots in XHTML</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  .row { margin: 8px 0; }
+</style>
+</head>
+<body>
+<div class="row"><a id="xhtml-link" href="#xhtml-target">Plain link</a></div>
+<div class="row" id="open-host"></div>
+<div class="row"><span id="closed-host"></span></div>
+<script>//<![CDATA[
+  // In an XHTML document, element names are lowercase in tagName too, unlike in HTML.
+  function button(text, id) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    if (id) b.id = id;
+    return b;
+  }
+  document.getElementById("open-host").attachShadow({ mode: "open" }).append(button("Open shadow button", "open-button"));
+  const closed = document.getElementById("closed-host").attachShadow({ mode: "closed" });
+  closed.append(button("Closed shadow button"));
+  window.__closedShadowButton = closed.querySelector("button");
+//]]></script>
+</body>
+</html>
