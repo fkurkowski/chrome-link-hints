@@ -1,17 +1,19 @@
 // Opens links in new tabs and relays hint messages between the frames of a tab.
 //
-// Relayed messages are stamped with the sending frame's id (`from`), so the receiver can answer it. Only this extension's own content scripts can post into this channel, and they start sessions only on trusted user input, so a web page can't forge what arrives. The worker doesn't check which frame may send what; each frame does (see content.js).
+// Relayed messages are stamped with the sending frame's id (`from`), so the receiver can answer it. Only this extension's own content scripts can post into this channel, and they start sessions only on trusted user input, so a web page can't forge what arrives. The worker doesn't check which frame may send what; each frame does (see session.js).
+
+importScripts("web-url.js");
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   const tabId = sender.tab?.id;
   if (tabId === undefined) return;
   switch (message?.type) {
     case "openInNewTab": {
-      // tabs.create runs with extension privilege and would open chrome://, file:// and other URLs a page can't, so only web URLs pass.
-      const url = URL.parse(message.url);
-      if (url?.protocol !== "http:" && url?.protocol !== "https:") break;
+      // tabs.create runs with extension privilege, so only web URLs pass.
+      const url = webUrl(message.url);
+      if (!url) break;
       chrome.tabs
-        .create({ url: url.href, active: false, index: sender.tab.index + 1, openerTabId: tabId })
+        .create({ url, active: false, index: sender.tab.index + 1, openerTabId: tabId })
         .catch(() => {});
       break;
     }
