@@ -106,6 +106,9 @@ function createHintSessions(env) {
   function assignLabels() {
     if (!controller || controller.labels) return;
     env.clearTimeout(controller.timer);
+    // A silent frame costs every press the whole wait and is otherwise invisible; debug level keeps this out of the page's console by default.
+    if (!controller.reports.has(TOP_FRAME_ID)) console.debug(`Link Hints: the top frame didn't answer within ${TOP_REPORT_TIMEOUT_MS} ms`);
+    else if (controller.reports.size < controller.expected) console.debug(`Link Hints: ${controller.expected - controller.reports.size} of ${controller.expected} frames didn't answer within ${COLLECT_TIMEOUT_MS} ms`);
     const frames = [...controller.reports].filter(([, count]) => count > 0).sort(([a], [b]) => a - b);
     const total = frames.reduce((sum, [, count]) => sum + count, 0);
     if (total === 0) {

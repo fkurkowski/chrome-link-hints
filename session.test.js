@@ -152,6 +152,33 @@ test("frames that never report are waited for only briefly once the top frame ha
   assert.ok(tab.labelOf("top") && tab.labelOf("child"));
 });
 
+test("frames that never report are named in a debug message once the wait ends", async (t) => {
+  const debug = t.mock.method(console, "debug", () => {});
+  const tab = fakeTab([{ targets: ["top"], childFrames: 2 }, { targets: ["child"] }, { silent: true }]);
+  tab.press(0, "f");
+  await tab.deliver();
+  tab.clock.advance(COLLECT_TIMEOUT_MS);
+  await tab.deliver();
+  assert.deepEqual(debug.mock.calls.map((c) => c.arguments), [[`Link Hints: 1 of 3 frames didn't answer within ${COLLECT_TIMEOUT_MS} ms`]]);
+});
+
+test("nothing is logged when every frame reports", async (t) => {
+  const debug = t.mock.method(console, "debug", () => {});
+  const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
+  tab.press(0, "f");
+  await tab.deliver();
+  assert.ok(tab.labelOf("top") && tab.labelOf("child"));
+  assert.equal(debug.mock.callCount(), 0);
+});
+
+test("a top frame that never reports is named in a debug message", (t) => {
+  const debug = t.mock.method(console, "debug", () => {});
+  const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
+  tab.press(0, "f");
+  tab.clock.advance(TOP_REPORT_TIMEOUT_MS);
+  assert.deepEqual(debug.mock.calls.map((c) => c.arguments), [[`Link Hints: the top frame didn't answer within ${TOP_REPORT_TIMEOUT_MS} ms`]]);
+});
+
 test("without a report from the top frame, hints give up and keys reach the page again", () => {
   const tab = fakeTab([{ targets: ["top"], childFrames: 1 }, { targets: ["child"] }]);
   tab.press(0, "f");
