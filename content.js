@@ -58,6 +58,46 @@
     }
   }
 
+  const openOrClosedShadowRoot = chrome.dom?.openOrClosedShadowRoot?.bind(chrome.dom);
+  // The only elements attachShadow accepts, besides custom elements. Asking the extension API about every other element is wasted time, and a large page has tens of thousands.
+  const SHADOW_HOST_TAGS = new Set([
+    "ARTICLE", "ASIDE", "BLOCKQUOTE", "BODY", "DIV", "FOOTER", "H1", "H2", "H3", "H4", "H5", "H6",
+    "HEADER", "MAIN", "NAV", "P", "SECTION", "SPAN",
+  ]);
+
+  // Only HTML elements can host a shadow root, and chrome.dom.openOrClosedShadowRoot throws for any other element, such as SVG or MathML.
+  function shadowRootOf(el) {
+    if (!(el instanceof HTMLElement)) return null;
+    if (el.shadowRoot) return el.shadowRoot;
+    if (!SHADOW_HOST_TAGS.has(el.tagName) && !el.localName.includes("-")) return null;
+    return openOrClosedShadowRoot?.(el) ?? null;
+  }
+
+  // The document and every shadow root inside it, open or closed.
+  function* roots(root = document) {
+    yield root;
+    for (const el of root.querySelectorAll("*")) {
+      const shadow = shadowRootOf(el);
+      if (shadow) yield* roots(shadow);
+    }
+  }
+
+  function composedParent(node) {
+    return node instanceof ShadowRoot ? node.host : node.parentNode;
+  }
+
+  function composedContains(ancestor, node) {
+    for (let n = node; n; n = composedParent(n)) if (n === ancestor) return true;
+    return false;
+  }
+
+  function insideAriaHidden(el) {
+    for (let n = el; n; n = composedParent(n)) {
+      if (n.nodeType === Node.ELEMENT_NODE && n.getAttribute("aria-hidden") === "true") return true;
+    }
+    return false;
+  }
+
   function isEditable(el) {
     if (!el) return false;
     if (el.isContentEditable) return true;
@@ -71,12 +111,13 @@
 
   function deepActiveElement() {
     let el = document.activeElement;
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    for (let inner = el && shadowRootOf(el)?.activeElement; inner; inner = shadowRootOf(el)?.activeElement) {
+      el = inner;
+    }
     return el;
   }
 
-  // First rect of the element that is visible in the viewport and not covered
-  // by another element, or null.
+  // Visible part of the element's first rect that is inside this frame's viewport and not covered by another element, or null.
   function visibleRect(el) {
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || style.opacity === "0") return null;
@@ -89,27 +130,27 @@
       const right = Math.min(rect.right, vw);
       const bottom = Math.min(rect.bottom, vh);
       if (right - left < 1 || bottom - top < 1) continue;
-      const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-      if (hit && (el.contains(hit) || hit.contains(el) || hit.shadowRoot)) {
-        return { left, top };
-      }
+      // Ask the element's own tree, so elements inside shadow roots aren't mistaken for covered by their host.
+      const hit = el.getRootNode().elementFromPoint((left + right) / 2, (top + bottom) / 2);
+      if (hit && (composedContains(el, hit) || composedContains(hit, el))) return { left, top, right, bottom };
     }
     return null;
   }
 
-  function collectTargets() {
+  function collectTargets(rootList = roots()) {
     const targets = [];
     const seen = new Set();
-    for (const el of document.querySelectorAll(CLICKABLE_SELECTOR)) {
-      if (el.disabled || el.closest("[aria-hidden=true]")) continue;
-      // Skip elements nested in another clickable we already hinted with the
-      // same position (e.g. <a><span role=button>), to avoid stacked hints.
-      const rect = visibleRect(el);
-      if (!rect) continue;
-      const key = `${Math.round(rect.left)},${Math.round(rect.top)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      targets.push({ element: el, rect });
+    for (const root of rootList) {
+      for (const el of root.querySelectorAll(CLICKABLE_SELECTOR)) {
+        if (el.disabled || insideAriaHidden(el)) continue;
+        const rect = visibleRect(el);
+        if (!rect) continue;
+        // One hint per spot, so a clickable nested in another (e.g. <a><span role=button>) doesn't stack hints.
+        const key = `${Math.round(rect.left)},${Math.round(rect.top)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({ element: el, rect });
+      }
     }
     return targets;
   }
