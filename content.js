@@ -346,8 +346,10 @@
       return;
     }
 
+    // The worker opens only web URLs. Any other link gets the modifier-click below, which can open only what the page itself could.
     const link = element.closest("a[href]");
-    if (newTab && link && !link.href.startsWith("javascript:")) {
+    const protocol = link && URL.parse(link.href)?.protocol;
+    if (newTab && (protocol === "http:" || protocol === "https:")) {
       send({ type: "openInNewTab", url: link.href });
       return;
     }

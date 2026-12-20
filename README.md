@@ -7,7 +7,7 @@ A small Chrome extension that copies Vimium's `f` and `F` link hints. It labels 
 | Key | What it does |
 | --- | --- |
 | `f` | Show hints. Typing a label clicks that element; on a text field, it focuses the field. |
-| `F` | Show hints. Typing a label opens that link in a new background tab. |
+| `F` | Show hints. Typing a label opens that link in a new background tab. Only `http` and `https` links open this way; for any other link, such as `chrome://`, `file://` or `data:`, `F` sends the page a Ctrl-click (Cmd-click on macOS), so it opens only what the page itself could open. |
 | `Backspace` | Delete the last typed character. |
 | `Esc` | Hide the hints. Scrolling, resizing or clicking also hides them. |
 
@@ -16,7 +16,7 @@ Hints don't open while you are typing in a text field. If the page removes an el
 ## Install
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and choose this folder.
+2. Click **Load unpacked** and choose this folder. It needs Chrome 126 or later.
 
 After installing, reloading or updating the extension, reload any tab that was already open before using hints there.
 

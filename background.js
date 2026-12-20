@@ -6,9 +6,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   const tabId = sender.tab?.id;
   if (tabId === undefined) return;
   switch (message?.type) {
-    case "openInNewTab":
-      chrome.tabs.create({ url: message.url, active: false, index: sender.tab.index + 1, openerTabId: tabId });
+    case "openInNewTab": {
+      // tabs.create runs with extension privilege and would open chrome://, file:// and other URLs a page can't, so only web URLs pass.
+      const url = URL.parse(message.url);
+      if (url?.protocol !== "http:" && url?.protocol !== "https:") break;
+      chrome.tabs
+        .create({ url: url.href, active: false, index: sender.tab.index + 1, openerTabId: tabId })
+        .catch(() => {});
       break;
+    }
     case "broadcast":
       chrome.tabs.sendMessage(tabId, { ...message.payload, from: sender.frameId }).catch(() => {});
       break;
