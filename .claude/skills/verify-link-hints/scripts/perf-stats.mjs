@@ -27,29 +27,48 @@ export function tailProbability(k, n) {
   return ways / 2 ** n;
 }
 
-/** Compares samples of the base and the change taken in turns, paired by index: `slower` or `faster` when the medians differ past both margins and the pairs agree beyond chance (a sign test), otherwise `same`. */
+/**
+ * Compares samples of the base and the change taken in turns, paired by index. The verdict is:
+ * - `slower` or `faster` when the medians differ past both margins and the pairs agree beyond chance (a sign test);
+ * - `maybe slower` or `maybe faster` when the medians differ past both margins but the pairs don't agree enough, or are too few for any agreement to count (`canConfirm` false);
+ * - `same` when the medians are within the margins, and `unmeasured` when either side has no samples.
+ */
 export function compare(baseSamples, changeSamples) {
+  const pairs = Math.min(baseSamples.length, changeSamples.length);
+  const canConfirm = tailProbability(pairs, pairs) < COMPARE_MAX_P;
+  if (pairs === 0) return { pairs, canConfirm, slowerPairs: 0, fasterPairs: 0, verdict: "unmeasured" };
   const baseMs = summarize(baseSamples).median;
   const changeMs = summarize(changeSamples).median;
   const deltaMs = changeMs - baseMs;
-  const deltaPct = baseMs > 0 ? (deltaMs / baseMs) * 100 : 0;
-  const pairs = Math.min(baseSamples.length, changeSamples.length);
+  const deltaPct = baseMs > 0 ? (deltaMs * 100) / baseMs : 0;
   let slowerPairs = 0;
   let fasterPairs = 0;
   for (let i = 0; i < pairs; i++) {
     if (changeSamples[i] > baseSamples[i]) slowerPairs += 1;
     else if (changeSamples[i] < baseSamples[i]) fasterPairs += 1;
   }
+  const direction = deltaMs > 0 ? "slower" : "faster";
   const beyond = Math.abs(deltaPct) > COMPARE_MIN_PCT && Math.abs(deltaMs) > COMPARE_MIN_MS;
   const agree = tailProbability(deltaMs > 0 ? slowerPairs : fasterPairs, pairs) < COMPARE_MAX_P;
-  return { baseMs, changeMs, deltaMs, deltaPct, slowerPairs, fasterPairs, pairs, verdict: beyond && agree ? (deltaMs > 0 ? "slower" : "faster") : "same" };
+  const verdict = !beyond ? "same" : agree ? direction : `maybe ${direction}`;
+  return { baseMs, changeMs, deltaMs, deltaPct, slowerPairs, fasterPairs, pairs, canConfirm, verdict };
 }
 
 /** A comparison's verdict in words, with how many presses agree with it. */
 export function describe(d) {
-  if (d.verdict === "slower") return `slower in ${d.slowerPairs} of ${d.pairs} presses`;
-  if (d.verdict === "faster") return `faster in ${d.fasterPairs} of ${d.pairs} presses`;
-  return "no clear change";
+  const agreeing = d.verdict.endsWith("slower") ? d.slowerPairs : d.fasterPairs;
+  switch (d.verdict) {
+    case "slower":
+    case "faster":
+      return `${d.verdict} in ${agreeing} of ${d.pairs} presses`;
+    case "maybe slower":
+    case "maybe faster":
+      return d.canConfirm ? `${d.verdict}: only ${agreeing} of ${d.pairs} presses agree` : `${d.verdict} (${agreeing} of ${d.pairs} presses), too few presses to tell`;
+    case "unmeasured":
+      return "not measured";
+    default:
+      return "no clear change";
+  }
 }
 
 /** Milliseconds as people read them: one decimal under 10 ms, whole numbers above. */
