@@ -38,6 +38,18 @@ const DRIVES = {
     await h.type("f");
     await h.waitForHints();
     await check("a page with 100,000 elements and a frame still gets hints in the top page", Boolean(await h.labelFor("#top-link")));
+    await h.type(["Escape"]);
+    await check("hints close", await h.hintsGone());
+    for (let i = 0; i < 3; i++) {
+      await h.type("f");
+      await check(`press ${i + 2} shows hints too`, Boolean(await h.waitForHints()));
+      await h.type(["Escape"]);
+      await h.hintsGone();
+    }
+    await h.type("f");
+    await h.waitForHints();
+    await h.type(await h.labelFor("#top-link"));
+    await check("a link on that page can still be followed", (await waitFor(async () => (await hash(h)) === "#top")) === true, await hash(h));
   },
 
   async "click-button"(h, check) {
