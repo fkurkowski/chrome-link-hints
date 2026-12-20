@@ -43,6 +43,21 @@
 
   let state = null; // { host, hints: [{ label, element, node }], typed, newTab }
 
+  // After the extension reloads or updates, this script keeps running in pages that were already open but can no longer reach the extension. It steps aside instead of failing; reloading the page loads the new copy.
+  function orphaned() {
+    if (chrome.runtime?.id) return false;
+    teardown();
+    return true;
+  }
+
+  function send(message) {
+    try {
+      chrome.runtime.sendMessage(message).catch(() => {});
+    } catch {
+      orphaned();
+    }
+  }
+
   function isEditable(el) {
     if (!el) return false;
     if (el.isContentEditable) return true;
@@ -161,7 +176,7 @@
 
     const link = element.closest("a[href]");
     if (newTab && link && !link.href.startsWith("javascript:")) {
-      chrome.runtime.sendMessage({ type: "openInNewTab", url: link.href });
+      send({ type: "openInNewTab", url: link.href });
       return;
     }
 
@@ -208,6 +223,7 @@
   }
 
   function onKeyDown(event) {
+    if (orphaned()) return;
     if (state) {
       onKeyDownActive(event);
       return;
@@ -223,9 +239,17 @@
 
   // Swallow keyup/keypress while hints are shown so the page doesn't react.
   function swallow(event) {
-    if (!state) return;
+    if (orphaned() || !state) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+  }
+
+  function teardown() {
+    window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keypress", swallow, true);
+    window.removeEventListener("keyup", swallow, true);
+    window.removeEventListener("mousedown", deactivate, true);
+    deactivate();
   }
 
   window.addEventListener("keydown", onKeyDown, true);

@@ -18,6 +18,8 @@ Hints don't open while you are typing in a text field.
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and choose this folder.
 
+After installing, reloading or updating the extension, reload any tab that was already open before using hints there.
+
 Content scripts can't run on Chrome's own pages (`chrome://`, the Web Store), so hints don't work there.
 
 ## Tests
