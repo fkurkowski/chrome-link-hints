@@ -120,18 +120,16 @@
     return el;
   }
 
-  // Whether any part of the element's box is inside this frame's viewport. One layout query with no style; on a long page it rules out most candidates before the costlier checks.
-  function inViewport(el) {
+  // Whether any part of the element's box is inside this frame's viewport, `vw` by `vh`. One layout query with no style; on a long page it rules out most candidates before the costlier checks.
+  function inViewport(el, vw, vh) {
     const box = el.getBoundingClientRect();
-    return Math.min(box.right, window.innerWidth) - Math.max(box.left, 0) >= 1 && Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0) >= 1;
+    return Math.min(box.right, vw) - Math.max(box.left, 0) >= 1 && Math.min(box.bottom, vh) - Math.max(box.top, 0) >= 1;
   }
 
-  // Visible part of the element's first rect that is inside this frame's viewport and not covered by another element, or null.
-  function visibleRect(el) {
+  // Visible part of the element's first rect that is inside this frame's viewport, `vw` by `vh`, and not covered by another element, or null.
+  function visibleRect(el, vw, vh) {
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || style.opacity === "0") return null;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
     for (const rect of el.getClientRects()) {
       if (rect.width < 1 || rect.height < 1) continue;
       const left = Math.max(rect.left, 0);
@@ -149,10 +147,13 @@
   function collectTargets(rootList = roots()) {
     const targets = [];
     const seen = new Set();
+    // Read once: on a long page the viewport checks run for thousands of candidates, and each read of the window's size goes through a getter.
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
     for (const root of rootList) {
       for (const el of root.querySelectorAll(CLICKABLE_SELECTOR)) {
-        if (el.disabled || !inViewport(el) || insideAriaHidden(el)) continue;
-        const rect = visibleRect(el);
+        if (el.disabled || !inViewport(el, vw, vh) || insideAriaHidden(el)) continue;
+        const rect = visibleRect(el, vw, vh);
         if (!rect) continue;
         // One hint per spot, so a clickable nested in another (e.g. <a><span role=button>) doesn't stack hints.
         const key = `${Math.round(rect.left)},${Math.round(rect.top)}`;
