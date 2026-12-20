@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "engineering@base-skills": true,
+    "utils@base-skills": true,
+    "project-management@base-skills": true
+  }
+}
